@@ -79,6 +79,13 @@ pub fn prove_execution(trace: &Trace, rom: &[u8]) -> Result<Chip8Proof, ProverEr
     tree1_builder.extend_evals(cpu_evals);
     tree1_builder.commit(channel);
 
+    // NOTE: Memory and display traces are generated but not committed separately yet.
+    // They are used for LogUp sum computation but the actual trace commitment
+    // will be added when Memory/Display components properly integrate with
+    // the tree location allocation system.
+    // For now, memory/display consistency is computed via interaction traces
+    // but not cryptographically enforced via separate tree commitments.
+
     // Step 8: Mix claim into channel
     claim.mix_into(channel);
 
@@ -105,15 +112,13 @@ pub fn prove_execution(trace: &Trace, rom: &[u8]) -> Result<Chip8Proof, ProverEr
     );
     interaction_claim.mix_into(channel);
 
-    // Tree 2: Interaction trace columns
-    // NOTE: We generate interaction traces for LogUp sum computation, but skip committing them
-    // until we have proper Memory and Display components with LogUp constraint evaluation.
-    // This is a placeholder for full LogUp integration.
-    let _ = interaction_evals; // Suppress unused warning
+    // Interaction traces are generated for LogUp sum computation
+    // but not committed as a separate tree yet.
+    // Full LogUp commitment will be added when components properly integrate.
+    let _ = interaction_evals;
 
     // Step 12: Create components with matching trace structure
-    // The CPU component expects its columns to be at the start of tree 0
-    let components = Components::new(&claim, &lookup_elements);
+    let components = Components::new(&claim, &lookup_elements, &interaction_claim);
 
     // Step 13: Generate STARK proof
     let stark_proof = prove(&components.provers(), channel, commitment_scheme)

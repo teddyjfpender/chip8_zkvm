@@ -85,7 +85,7 @@ pub fn verify_proof(proof: &Chip8Proof, rom: &[u8]) -> Result<(), ProverError> {
     verify_logup_balance(&proof.interaction_claim)?;
 
     // Step 12: Create components for verification
-    let components = Components::new(&proof.claim, &lookup_elements);
+    let components = Components::new(&proof.claim, &lookup_elements, &proof.interaction_claim);
 
     // Step 13: Call STWO verify() for cryptographic STARK verification
     verify(
