@@ -68,13 +68,16 @@ impl Component for MemoryComponent {
     }
 
     fn trace_log_degree_bounds(&self) -> TreeVec<ColumnVec<u32>> {
+        // All components must declare the same 4-tree structure
         // Tree 0: preprocessed (empty)
         // Tree 1: CPU trace (not used by this component)
-        // Tree 2: Memory trace columns
+        // Tree 2: Memory trace columns (this component)
+        // Tree 3: Display trace (not used by this component)
         TreeVec::new(vec![
             vec![],                                      // Tree 0: preprocessed
-            vec![],                                      // Tree 1: CPU trace (not our columns)
+            vec![],                                      // Tree 1: CPU trace (not used)
             vec![self.log_size; NUM_MEMORY_COLUMNS],     // Tree 2: Memory columns
+            vec![],                                      // Tree 3: Display (not used)
         ])
     }
 
@@ -82,10 +85,12 @@ impl Component for MemoryComponent {
         &self,
         point: CirclePoint<SecureField>,
     ) -> TreeVec<ColumnVec<Vec<CirclePoint<SecureField>>>> {
+        // All components must declare the same 4-tree structure
         TreeVec::new(vec![
             vec![],                                          // Tree 0: preprocessed
-            vec![],                                          // Tree 1: CPU trace
+            vec![],                                          // Tree 1: CPU trace (not used)
             vec![vec![point]; NUM_MEMORY_COLUMNS],           // Tree 2: Memory columns
+            vec![],                                          // Tree 3: Display (not used)
         ])
     }
 

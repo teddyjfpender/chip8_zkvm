@@ -56,7 +56,7 @@ pub fn verify_proof(proof: &Chip8Proof, rom: &[u8]) -> Result<(), ProverError> {
         channel,
     );
 
-    // Tree 1: CPU trace columns
+    // Tree 1: CPU trace columns (72 columns)
     let cpu_sizes = vec![proof.claim.cpu_log_size; NUM_CPU_COLUMNS];
     commitment_scheme.commit(
         stark_proof.0.commitments[1].clone(),

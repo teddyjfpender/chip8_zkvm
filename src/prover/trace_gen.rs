@@ -96,10 +96,12 @@ pub fn generate_traces(trace: &Trace, rom: &[u8]) -> Result<(RawTraces, PublicDa
     memory_accesses.sort_by_key(|a| (a.addr_space as u8, a.addr, a.clk));
 
     // Build memory trace
+    // Minimum log_size of 4 required for SIMD backend (N_LANES = 16)
+    const MIN_LOG_SIZE: u32 = 4;
     let memory_log_size = if memory_accesses.is_empty() {
-        1
+        MIN_LOG_SIZE
     } else {
-        ((memory_accesses.len() as f64).log2().ceil() as u32).max(1)
+        ((memory_accesses.len() as f64).log2().ceil() as u32).max(MIN_LOG_SIZE)
     };
     let memory_size = 1usize << memory_log_size;
     let mut memory_cols = vec![vec![M31::from(0); memory_size]; columns::memory::NUM_COLUMNS];
@@ -128,10 +130,11 @@ pub fn generate_traces(trace: &Trace, rom: &[u8]) -> Result<(RawTraces, PublicDa
     }
 
     // Build display trace
+    // Minimum log_size of 4 required for SIMD backend (N_LANES = 16)
     let display_log_size = if display_accesses.is_empty() {
-        1
+        MIN_LOG_SIZE
     } else {
-        ((display_accesses.len() as f64).log2().ceil() as u32).max(1)
+        ((display_accesses.len() as f64).log2().ceil() as u32).max(MIN_LOG_SIZE)
     };
     let display_size = 1usize << display_log_size;
     let mut display_cols = vec![vec![M31::from(0); display_size]; columns::display::NUM_COLUMNS];

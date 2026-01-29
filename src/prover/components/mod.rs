@@ -86,12 +86,13 @@ impl Components {
 
     /// Get all component provers for STARK proving.
     ///
-    /// NOTE: Using manual CpuComponent for now since the unified FrameworkComponent
-    /// requires coordinating tree allocation with the commitment scheme.
-    /// The unified component is available for future integration when full
-    /// tree coordination is implemented.
+    /// Currently returns only CPU component. Memory and display constraints
+    /// will be integrated via LogUp protocol once full tree coordination is complete.
+    ///
+    /// Tree structure:
+    /// - Tree 0: Preprocessed (empty)
+    /// - Tree 1: CPU trace (72 columns)
     pub fn provers(&self) -> Vec<&dyn ComponentProver<SimdBackend>> {
-        // Use manual CPU component (tree structure matches our commits)
         vec![&self.cpu_component]
     }
 

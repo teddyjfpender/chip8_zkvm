@@ -51,47 +51,62 @@ impl FrameworkEval for Chip8Eval {
 
     fn evaluate<E: EvalAtRow>(&self, mut eval: E) -> E {
         // ========================================
-        // CPU Trace Columns (Tree 1)
+        // CPU Trace Columns - MUST READ IN EXACT ORDER
         // ========================================
+        // Columns must be read in the same order they appear in the trace
+        // (indices 0 through 71)
 
-        // Read CPU columns
+        // Index 0: CLK (clock cycle)
+        let _clk = eval.next_trace_mask();
+
+        // Index 1: PC (program counter before execution)
+        let pc = eval.next_trace_mask();
+
+        // Index 2-3: Opcode bytes
         let opcode_hi = eval.next_trace_mask();
         let opcode_lo = eval.next_trace_mask();
+
+        // Index 4-9: Decoded instruction fields
         let n1 = eval.next_trace_mask();
         let x = eval.next_trace_mask();
         let y = eval.next_trace_mask();
         let n = eval.next_trace_mask();
         let kk = eval.next_trace_mask();
         let nnn = eval.next_trace_mask();
-        let pc = eval.next_trace_mask();
-        let next_pc = eval.next_trace_mask();
 
-        // Read instruction flags
+        // Index 10-43: Instruction flags (34 flags, IS_CLS through IS_LD_VX_I)
         let mut flags = Vec::with_capacity(NUM_INSTRUCTION_FLAGS);
         for _ in 0..NUM_INSTRUCTION_FLAGS {
             flags.push(eval.next_trace_mask());
         }
 
-        // Read registers V0-VF (16 registers)
-        let mut v_regs = Vec::with_capacity(16);
+        // Index 44-59: Registers V0-VF (16 registers)
+        let mut _v_regs = Vec::with_capacity(16);
         for _ in 0..16 {
-            v_regs.push(eval.next_trace_mask());
+            _v_regs.push(eval.next_trace_mask());
         }
 
-        // Read other CPU state
-        let i_reg = eval.next_trace_mask();
+        // Index 60-66: Other state (I_REG, SP, DT, ST, RNG_STATE, RNG_OUTPUT, KEY_MASK)
+        let _i_reg = eval.next_trace_mask();
         let _sp = eval.next_trace_mask();
         let _dt = eval.next_trace_mask();
         let _st = eval.next_trace_mask();
         let _rng_state = eval.next_trace_mask();
         let _rng_output = eval.next_trace_mask();
         let _key_mask = eval.next_trace_mask();
+
+        // Index 67: NEXT_PC
+        let next_pc = eval.next_trace_mask();
+
+        // Index 68-71: ALU_CARRY, MEM_OP_COUNT, PIXEL_OP_COUNT, TIMER_TICK
         let _alu_carry = eval.next_trace_mask();
-        let mem_op_count = eval.next_trace_mask();
-        let pixel_op_count = eval.next_trace_mask();
+        let _mem_op_count = eval.next_trace_mask();
+        let _pixel_op_count = eval.next_trace_mask();
         let _timer_tick = eval.next_trace_mask();
 
+        // ========================================
         // Constants
+        // ========================================
         let one = E::F::one();
         let sixteen = E::F::from(stwo::core::fields::m31::M31::from(16u32));
         let two_fifty_six = E::F::from(stwo::core::fields::m31::M31::from(256u32));
@@ -135,37 +150,23 @@ impl FrameworkEval for Chip8Eval {
         // CPU PC Transition Constraints (3)
         // ========================================
 
-        // JP: next_pc = nnn
+        // JP: next_pc = nnn (flag index 2 = IS_JP - IS_CLS)
         let is_jp = flags[cpu_cols::IS_JP - cpu_cols::IS_CLS].clone();
         eval.add_constraint(is_jp.clone() * (next_pc.clone() - nnn.clone()));
 
-        // LD_VX_BYTE: next_pc = pc + 2
+        // LD_VX_BYTE: next_pc = pc + 2 (flag index 7 = IS_LD_VX_BYTE - IS_CLS)
         let is_ld_vx_byte = flags[cpu_cols::IS_LD_VX_BYTE - cpu_cols::IS_CLS].clone();
         eval.add_constraint(is_ld_vx_byte.clone() * (next_pc.clone() - pc.clone() - two.clone()));
 
-        // ADD_VX_BYTE: next_pc = pc + 2
+        // ADD_VX_BYTE: next_pc = pc + 2 (flag index 8 = IS_ADD_VX_BYTE - IS_CLS)
         let is_add_vx_byte = flags[cpu_cols::IS_ADD_VX_BYTE - cpu_cols::IS_CLS].clone();
         eval.add_constraint(is_add_vx_byte.clone() * (next_pc.clone() - pc.clone() - two.clone()));
 
         // ========================================
-        // LogUp Relations for Memory/Display
+        // LogUp Relations (placeholder for future)
         // ========================================
-
-        // NOTE: Full LogUp implementation would add:
-        // 1. CPU consuming memory accesses: -multiplicity/denom for each mem op
-        // 2. CPU consuming display accesses: -multiplicity/denom for each pixel op
-        // 3. Memory table producing +multiplicity/denom
-        // 4. Display table producing +multiplicity/denom
-        //
-        // For now, LogUp relations are handled separately in interaction.rs
-        // through the LogupTraceGenerator which computes the claimed sums.
-        //
-        // The columns mem_op_count and pixel_op_count are read but not used
-        // in constraint evaluation - they're used for interaction trace generation.
-        let _ = (mem_op_count, pixel_op_count, i_reg);
-
-        // LogUp will be finalized when relations are added
-        // eval.finalize_logup();
+        // Full LogUp would add relations for memory/display consumption here
+        // using eval.add_to_relation() with RelationEntry
 
         eval
     }

@@ -74,17 +74,12 @@ pub fn prove_execution(trace: &Trace, rom: &[u8]) -> Result<Chip8Proof, ProverEr
     let tree0_builder = commitment_scheme.tree_builder();
     tree0_builder.commit(channel);
 
-    // Tree 1: CPU trace columns
+    // Tree 1: CPU trace columns (72 columns)
+    // Memory and display traces are NOT committed as separate trees for now.
+    // Their consistency will be enforced through LogUp once fully integrated.
     let mut tree1_builder = commitment_scheme.tree_builder();
     tree1_builder.extend_evals(cpu_evals);
     tree1_builder.commit(channel);
-
-    // NOTE: Memory and display traces are generated but not committed separately yet.
-    // They are used for LogUp sum computation but the actual trace commitment
-    // will be added when Memory/Display components properly integrate with
-    // the tree location allocation system.
-    // For now, memory/display consistency is computed via interaction traces
-    // but not cryptographically enforced via separate tree commitments.
 
     // Step 8: Mix claim into channel
     claim.mix_into(channel);
@@ -112,9 +107,10 @@ pub fn prove_execution(trace: &Trace, rom: &[u8]) -> Result<Chip8Proof, ProverEr
     );
     interaction_claim.mix_into(channel);
 
-    // Interaction traces are generated for LogUp sum computation
-    // but not committed as a separate tree yet.
-    // Full LogUp commitment will be added when components properly integrate.
+    // Interaction traces contain LogUp fractions for memory/display consistency
+    // NOTE: Interaction trace not committed as separate tree for now.
+    // The LogUp sum is computed and included in the interaction claim,
+    // but full LogUp tree commitment requires additional component coordination.
     let _ = interaction_evals;
 
     // Step 12: Create components with matching trace structure

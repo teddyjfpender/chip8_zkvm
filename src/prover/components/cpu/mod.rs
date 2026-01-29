@@ -69,8 +69,8 @@ impl Component for CpuComponent {
     }
 
     fn trace_log_degree_bounds(&self) -> TreeVec<ColumnVec<u32>> {
-        // Tree 0 = preprocessed columns (empty for us)
-        // Tree 1 = CPU trace columns
+        // Tree 0: preprocessed columns (empty)
+        // Tree 1: CPU trace columns
         TreeVec::new(vec![
             vec![],                                    // Tree 0: preprocessed (empty)
             vec![self.log_size; NUM_CPU_COLUMNS],      // Tree 1: CPU columns
@@ -81,8 +81,8 @@ impl Component for CpuComponent {
         &self,
         point: CirclePoint<SecureField>,
     ) -> TreeVec<ColumnVec<Vec<CirclePoint<SecureField>>>> {
-        // Tree 0 = preprocessed columns (empty)
-        // Tree 1 = CPU columns, each reads at offset 0 (current row)
+        // Tree 0: preprocessed columns (empty)
+        // Tree 1: CPU columns, each reads at offset 0 (current row)
         TreeVec::new(vec![
             vec![],                                    // Tree 0: preprocessed (empty)
             vec![vec![point]; NUM_CPU_COLUMNS],        // Tree 1: CPU columns

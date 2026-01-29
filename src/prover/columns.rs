@@ -107,7 +107,11 @@ pub mod cpu {
 }
 
 /// Column indices for the memory trace.
+/// In unified tree layout, memory columns start at offset MEMORY_OFFSET (after CPU columns).
 pub mod memory {
+    /// Offset for memory columns in unified trace (after 72 CPU columns).
+    pub const MEMORY_OFFSET: usize = super::cpu::NUM_COLUMNS;
+
     pub const ADDR_SPACE: usize = 0;
     pub const ADDR: usize = 1;
     pub const CLK: usize = 2;
