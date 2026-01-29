@@ -5,6 +5,15 @@
 
 use stwo::core::fields::m31::M31;
 use stwo::core::fields::qm31::QM31;
+use stwo_constraint_framework::relation;
+
+// Generate memory relation type using STWO's macro.
+// Memory relation tuple: (addr_space, addr, clk, value, is_write)
+relation!(MemoryElements, 5);
+
+// Generate display relation type using STWO's macro.
+// Display relation tuple: (clk, x, y, prev_value, new_value)
+relation!(DisplayElements, 5);
 
 /// Lookup elements drawn from the channel after commitment.
 /// These random values combine relation tuples into single field elements.
@@ -29,6 +38,20 @@ impl LookupElements {
     /// Create lookup elements from raw values (for testing or deterministic replay).
     pub fn from_raw(memory: [QM31; 5], display: [QM31; 5]) -> Self {
         Self { memory, display }
+    }
+
+    /// Convert to MemoryElements for use with FrameworkEval.
+    /// Note: Currently uses dummy elements. For production, use draw_from_channel.
+    pub fn to_memory_elements(&self) -> MemoryElements {
+        // For now use dummy - full integration would draw from channel
+        MemoryElements::dummy()
+    }
+
+    /// Convert to DisplayElements for use with FrameworkEval.
+    /// Note: Currently uses dummy elements. For production, use draw_from_channel.
+    pub fn to_display_elements(&self) -> DisplayElements {
+        // For now use dummy - full integration would draw from channel
+        DisplayElements::dummy()
     }
 }
 

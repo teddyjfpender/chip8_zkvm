@@ -197,9 +197,11 @@ version = "0.1.0"
 dependencies = [
  "bincode",
  "bytemuck",
+ "educe 0.6.0",
  "itertools 0.13.0",
  "num-traits",
  "rand",
+ "rayon",
  "serde",
  "stwo",
  "stwo-constraint-framework",
@@ -220,6 +222,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "crossbeam-deque"
+version = "0.8.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9dd111b7b7f7d55b72c0a6ae361660ee5853c9af73f70c3c2ef6858b950e2e51"
+dependencies = [
+ "crossbeam-epoch",
+ "crossbeam-utils",
+]
+
+[[package]]
+name = "crossbeam-epoch"
+version = "0.9.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b82ac4a3c2ca9c3460964f020e1402edd5753411d7737aa39c3714ad1b5420e"
+dependencies = [
+ "crossbeam-utils",
 ]
 
 [[package]]
@@ -290,6 +311,18 @@ name = "educe"
 version = "0.5.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4bd92664bf78c4d3dba9b7cdafce6fa15b13ed3ed16175218196942e99168a8"
+dependencies = [
+ "enum-ordinalize",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.114",
+]
+
+[[package]]
+name = "educe"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d7bc049e1bd8cdeb31b68bbd586a9464ecf9f3944af3958a7a9d0f8b9799417"
 dependencies = [
  "enum-ordinalize",
  "proc-macro2",
@@ -385,8 +418,6 @@ dependencies = [
  "allocator-api2",
  "equivalent",
  "foldhash",
- "serde",
- "serde_core",
 ]
 
 [[package]]
@@ -412,6 +443,7 @@ checksum = "7714e70437a7dc3ac8eb7e6f8df75fd8eb422675fc7678aff7364301092b1017"
 dependencies = [
  "equivalent",
  "hashbrown 0.16.1",
+ "rayon",
 ]
 
 [[package]]
@@ -583,6 +615,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rayon"
+version = "1.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "368f01d005bf8fd9b1206fb6fa653e6c4a81ceb1466406b81792d87c5677a58f"
+dependencies = [
+ "either",
+ "rayon-core",
+]
+
+[[package]]
+name = "rayon-core"
+version = "1.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
+dependencies = [
+ "crossbeam-deque",
+ "crossbeam-utils",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -736,17 +788,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "std-shims"
+version = "0.1.0"
+source = "git+https://github.com/starkware-libs/stwo.git?rev=2a2c27fefe1bc2ee70b374169441c02b4aada0b1#2a2c27fefe1bc2ee70b374169441c02b4aada0b1"
+
+[[package]]
 name = "stwo"
-version = "2.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3585f290d26fbce16ac0f5f851032104641d70c56802379133ce97a557458da7"
+version = "0.1.1"
+source = "git+https://github.com/starkware-libs/stwo.git?rev=2a2c27fefe1bc2ee70b374169441c02b4aada0b1#2a2c27fefe1bc2ee70b374169441c02b4aada0b1"
 dependencies = [
  "blake2",
  "blake3",
  "bytemuck",
  "cfg-if",
  "dashmap",
- "educe",
+ "educe 0.5.11",
  "fnv",
  "hashbrown 0.16.1",
  "hex",
@@ -754,10 +810,11 @@ dependencies = [
  "itertools 0.12.1",
  "num-traits",
  "rand",
+ "rayon",
  "serde",
  "starknet-crypto",
  "starknet-ff",
- "stwo-std-shims",
+ "std-shims",
  "thiserror 2.0.18",
  "tracing",
  "tracing-subscriber",
@@ -765,24 +822,18 @@ dependencies = [
 
 [[package]]
 name = "stwo-constraint-framework"
-version = "2.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5dc286c9f2e3032d48c6fa632d8a680544910923a0d318bd573c92a8731425fd"
+version = "0.1.1"
+source = "git+https://github.com/starkware-libs/stwo.git?rev=2a2c27fefe1bc2ee70b374169441c02b4aada0b1#2a2c27fefe1bc2ee70b374169441c02b4aada0b1"
 dependencies = [
  "hashbrown 0.16.1",
  "itertools 0.12.1",
  "num-traits",
  "rand",
+ "rayon",
+ "std-shims",
  "stwo",
- "stwo-std-shims",
  "tracing",
 ]
-
-[[package]]
-name = "stwo-std-shims"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c21e2c707fb8926e6c4355a87494c29e8e46640ff4796aa8fbb74952327dfdc"
 
 [[package]]
 name = "subtle"

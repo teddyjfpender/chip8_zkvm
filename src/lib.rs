@@ -37,6 +37,9 @@
 //! verify_proof(&proof, &rom).unwrap();
 //! ```
 
+// Nightly features required for STWO prover
+#![cfg_attr(feature = "stwo", feature(portable_simd))]
+
 pub mod chip8;
 pub mod trace;
 pub mod verify;

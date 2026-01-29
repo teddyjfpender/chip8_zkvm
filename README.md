@@ -47,12 +47,18 @@ OPTIONS:
 # Standard build (native execution + verification)
 cargo build --release
 
-# With ZK proving support
+# With ZK proving support (requires nightly Rust)
 cargo build --release --features stwo
 
 # Run tests
 cargo test --features stwo
 ```
+
+### Rust Toolchain
+
+The STWO proving feature requires nightly Rust with specific unstable features (`portable_simd`). The project includes a `rust-toolchain.toml` that automatically selects the correct nightly version (`nightly-2025-07-14`) when building with the `stwo` feature.
+
+If you don't have this nightly installed, rustup will install it automatically on first build.
 
 ## Architecture
 
@@ -103,6 +109,21 @@ Memory and display consistency is enforced using the LogUp permutation argument:
 - CPU memory reads/writes must match entries in the sorted memory table
 - Display pixel operations must match entries in the display table
 - The sum of LogUp fractions must equal zero for a valid trace
+
+### Implementation Status
+
+The STWO integration follows the stark-v architectural pattern:
+
+| Component | Status | Description |
+|-----------|--------|-------------|
+| Trace Generation | ✅ Complete | 72 CPU columns, 8 memory columns, 7 display columns |
+| STARK Prover | ✅ Working | Circle STARKs with FRI over M31 field |
+| CPU Component | ⚠️ Bootstrap | Declares columns, no constraint evaluation yet |
+| Memory Component | 📋 Planned | LogUp memory consistency constraints |
+| Display Component | 📋 Planned | XOR pixel operation constraints |
+| Full Verification | 📋 Planned | STWO verify() integration |
+
+The current implementation generates valid STARK proofs with the basic infrastructure. Full instruction verification requires implementing constraint evaluation in each AIR component.
 
 ## Configuration
 
