@@ -125,6 +125,39 @@ The STWO integration follows the stark-v architectural pattern:
 
 The current implementation generates valid STARK proofs with the basic infrastructure. Full instruction verification requires implementing constraint evaluation in each AIR component.
 
+## Benchmarking
+
+The project includes a comprehensive benchmarking suite using Criterion with throughput metrics.
+
+**How to run:**
+
+```bash
+# Full benchmark suite with HTML reports
+cargo bench --features stwo
+
+# Quick frequency report (stark-v style)
+./scripts/bench_frequency.sh
+
+# Specific benchmark
+cargo bench --features stwo -- "proof_generation"
+```
+
+**Current Performance:**
+
+| Metric | Value |
+|--------|-------|
+| Peak proving frequency | **~39 kHz** (128 steps) |
+| Typical proving frequency | **12-32 kHz** |
+| Verification | ~1M+ elem/s (very fast, but incomplete) |
+
+**Comparison context:**
+- stark-v (RISC-V zkVM): 100+ kHz typical
+- This is a dev implementation with CPU backend (not SIMD-optimized)
+- The 42 constraints per row add overhead
+- Memory/Display components not yet contributing to proof
+
+The throughput varies with step count due to power-of-2 padding - you get best efficiency when steps match domain size (16, 32, 64, 128, 256...).
+
 ## Configuration
 
 CHIP-8 has several implementation variants ("quirks"). Configure via `Chip8Config`:
