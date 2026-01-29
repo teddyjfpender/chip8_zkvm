@@ -17,10 +17,12 @@ use super::types::Claim;
 
 /// All AIR components bundled together.
 pub struct Components {
+    /// Legacy constraint wrappers for compatibility
     pub cpu: cpu::CpuConstraints,
     pub memory: memory::MemoryConstraints,
     pub display: display::DisplayConstraints,
-    // The actual component for proving
+
+    /// Actual component for proving
     cpu_component: cpu::CpuComponent,
 }
 
@@ -45,6 +47,11 @@ impl Components {
 
     /// Get all component provers for STARK proving.
     pub fn provers(&self) -> Vec<&dyn ComponentProver<SimdBackend>> {
+        vec![&self.cpu_component]
+    }
+
+    /// Get all component verifiers.
+    pub fn verifiers(&self) -> Vec<&dyn stwo::core::air::Component> {
         vec![&self.cpu_component]
     }
 }

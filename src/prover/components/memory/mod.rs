@@ -18,7 +18,10 @@ impl MemoryConstraints {
     }
 
     pub fn n_constraints(&self) -> usize {
-        10
+        // Boolean: 1 (is_write)
+        // Address space: 1
+        // Read consistency: 1
+        3
     }
 
     pub fn max_constraint_degree(&self) -> u32 {

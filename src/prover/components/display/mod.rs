@@ -18,6 +18,9 @@ impl DisplayConstraints {
     }
 
     pub fn n_constraints(&self) -> usize {
+        // Boolean: 3 (prev_value, new_value, collision)
+        // XOR: 1
+        // Collision: 1
         5
     }
 

@@ -60,16 +60,23 @@ pub fn prove_execution(trace: &Trace, rom: &[u8]) -> Result<Chip8Proof, ProverEr
     let mut commitment_scheme =
         CommitmentSchemeProver::<_, Blake2sMerkleChannel>::new(config, &twiddles);
 
+    // Enable storing polynomial coefficients for domain evaluation
+    commitment_scheme.set_store_polynomials_coefficients();
+
     // Step 6: Mix public data into channel
     public_data.mix_into(channel);
 
     // Step 7: Convert raw traces to CircleEvaluations and commit
     let cpu_evals = raw_traces_to_circle_evals(&raw_traces.cpu, claim.cpu_log_size);
 
-    // Commit CPU trace only (components expect this structure)
-    let mut tree_builder = commitment_scheme.tree_builder();
-    tree_builder.extend_evals(cpu_evals);
-    tree_builder.commit(channel);
+    // Tree 0: Preprocessed columns (empty for now)
+    let tree0_builder = commitment_scheme.tree_builder();
+    tree0_builder.commit(channel);
+
+    // Tree 1: CPU trace columns
+    let mut tree1_builder = commitment_scheme.tree_builder();
+    tree1_builder.extend_evals(cpu_evals);
+    tree1_builder.commit(channel);
 
     // Step 8: Mix claim into channel
     claim.mix_into(channel);

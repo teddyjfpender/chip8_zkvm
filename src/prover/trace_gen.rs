@@ -66,10 +66,18 @@ pub fn generate_traces(trace: &Trace, rom: &[u8]) -> Result<(RawTraces, PublicDa
     let mut display_state = [[false; 64]; 32];
 
     for (row_idx, row) in trace.rows.iter().enumerate() {
+        // Get next PC from next row or final state
+        let next_pc = if row_idx + 1 < trace.rows.len() {
+            trace.rows[row_idx + 1].state_before.pc
+        } else {
+            trace.final_state.pc
+        };
+
         fill_cpu_row(
             &mut cpu_cols,
             row_idx,
             row,
+            next_pc,
             &mut memory_accesses,
             &mut display_accesses,
             &mut display_state,
@@ -178,6 +186,7 @@ fn fill_cpu_row(
     cols: &mut [Vec<M31>],
     row_idx: usize,
     row: &TraceRow,
+    next_pc: u16,
     memory_accesses: &mut Vec<MemoryAccess>,
     display_accesses: &mut Vec<DisplayAccess>,
     display_state: &mut [[bool; 64]; 32],
@@ -251,6 +260,9 @@ fn fill_cpu_row(
 
     cols[columns::cpu::MEM_OP_COUNT][row_idx] = u32_to_m31(row.witness.mem_ops.len() as u32);
     cols[columns::cpu::PIXEL_OP_COUNT][row_idx] = u32_to_m31(row.witness.pixel_ops.len() as u32);
+
+    // Set next PC for transition constraints
+    cols[columns::cpu::NEXT_PC][row_idx] = u16_to_m31(next_pc);
 }
 
 /// Set instruction type flags based on opcode.
@@ -305,12 +317,16 @@ fn set_instruction_flags(cols: &mut [Vec<M31>], row_idx: usize, n1: u8, x: u8, y
 fn fill_padding_row(cols: &mut [Vec<M31>], row_idx: usize, last_state: &Chip8State) {
     cols[columns::cpu::CLK][row_idx] = M31::from(0);
     cols[columns::cpu::PC][row_idx] = u16_to_m31(last_state.pc);
+    cols[columns::cpu::NEXT_PC][row_idx] = u16_to_m31(last_state.pc); // No change for padding
 
     for i in 0..16 {
         cols[columns::cpu::V0 + i][row_idx] = u8_to_m31(last_state.v[i]);
     }
     cols[columns::cpu::I_REG][row_idx] = u16_to_m31(last_state.i);
     cols[columns::cpu::SP][row_idx] = u8_to_m31(last_state.sp);
+
+    // Padding rows have all instruction flags = 0 (no active instruction)
+    // which means sum of flags = 0, satisfying the one-hot constraint (flag_sum * (1 - flag_sum) = 0)
 }
 
 /// Create the claim from raw traces.
