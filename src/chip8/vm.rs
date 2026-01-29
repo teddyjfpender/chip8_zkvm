@@ -3,7 +3,7 @@
 use super::config::{Chip8Config, TimerTickPolicy};
 use super::display::Display;
 use super::instr::decode;
-use super::memory::{Memory, FONT_START, PROGRAM_START};
+use super::memory::{Memory, FONT_START};
 use super::rng::XorShift32;
 use super::state::Chip8State;
 use super::witness::StepWitness;

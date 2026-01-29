@@ -307,26 +307,102 @@ Returns `Ok(())` if trace is valid, `Err(message)` with details on failure.
 
 ---
 
-## Module: `stwo_air` (feature: `stwo`)
+## Module: `prover` (feature: `stwo`)
 
-### `Chip8Air`
+### `prove_execution`
 
-STWO AIR scaffold.
+Generate a ZK proof of execution.
 
 ```rust
-pub struct Chip8Air {
-    pub log_size: u32,
-}
+pub fn prove_execution(trace: &Trace, rom: &[u8]) -> Result<Chip8Proof, ProverError>
+```
 
-impl Chip8Air {
-    pub fn new(log_size: u32) -> Self
-}
+### `verify_proof`
 
-impl FrameworkEval for Chip8Air {
-    fn log_size(&self) -> u32
-    fn max_constraint_log_degree_bound(&self) -> u32
-    fn evaluate<E: EvalAtRow>(&self, eval: E) -> E
+Verify a ZK proof.
+
+```rust
+pub fn verify_proof(proof: &Chip8Proof, rom: &[u8]) -> Result<(), ProverError>
+```
+
+### `Chip8Proof`
+
+Complete proof structure.
+
+```rust
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Chip8Proof {
+    pub public_data: PublicData,
+    pub claim: Claim,
+    pub interaction_claim: InteractionClaim,
+    pub stark_proof_bytes: Vec<u8>,
+    pub pow_nonce: u64,
 }
+```
+
+### `PublicData`
+
+Public inputs committed in the proof.
+
+```rust
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PublicData {
+    pub initial_pc: u16,
+    pub final_pc: u16,
+    pub num_steps: u64,
+    pub initial_registers: [u8; 16],
+    pub final_registers: [u8; 16],
+    pub initial_i: u16,
+    pub final_i: u16,
+    pub rom_commitment: [u8; 32],
+    pub rng_seed: u32,
+}
+```
+
+### `Claim`
+
+Trace size claims.
+
+```rust
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Claim {
+    pub cpu_log_size: u32,
+    pub memory_log_size: u32,
+    pub display_log_size: u32,
+}
+```
+
+### `InteractionClaim`
+
+LogUp interaction sums.
+
+```rust
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct InteractionClaim {
+    pub memory_sum: (u32, u32, u32, u32),
+    pub display_sum: (u32, u32, u32, u32),
+}
+```
+
+### `ProverError`
+
+Error type for proving operations.
+
+```rust
+#[derive(Debug, Clone)]
+pub enum ProverError {
+    InvalidTrace(String),
+    Verification(String),
+    Serialization(String),
+}
+```
+
+### Field Types
+
+```rust
+// Re-exported from STWO
+pub type M31 = stwo::core::fields::m31::M31;
+pub type QM31 = stwo::core::fields::qm31::QM31;
 ```
 
 ---
@@ -337,13 +413,28 @@ impl FrameworkEval for Chip8Air {
 chip8-stwo-vm run <rom.ch8> [OPTIONS]
 
 OPTIONS:
-    --steps N    Execute N instructions (default: 1000)
-    --seed S     RNG seed (default: 0xC0FFEE)
-    --verify     Verify trace after execution
+    --steps N      Execute N instructions (default: 1000)
+    --seed S       RNG seed (default: 0xC0FFEE)
+    --verify       Verify trace after execution (native verifier)
+    --prove        Generate ZK proof (requires --features stwo)
+    --proof FILE   Write proof to FILE (default: proof.bin)
 ```
 
-Example:
+### Examples
 
 ```bash
-cargo run --release -- run roms/demo.ch8 --steps 32 --seed 123 --verify
+# Native execution only
+cargo run -- run roms/demo.ch8 --steps 100
+
+# With native verification
+cargo run -- run roms/demo.ch8 --steps 100 --verify
+
+# With ZK proving
+cargo run --features stwo -- run roms/demo.ch8 --steps 100 --prove
+
+# Both verification modes
+cargo run --features stwo -- run roms/demo.ch8 --steps 100 --verify --prove
+
+# Custom proof output
+cargo run --features stwo -- run roms/demo.ch8 --steps 100 --prove --proof my_proof.bin
 ```

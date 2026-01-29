@@ -21,7 +21,19 @@ src/
 ├── trace/
 │   └── mod.rs          # Trace generation
 ├── verify.rs           # Native trace verifier
-└── stwo_air.rs         # STWO AIR scaffold (feature-gated)
+└── prover/             # ZK proving (feature-gated)
+    ├── mod.rs          # Module exports
+    ├── types.rs        # Core types (M31, QM31, Claim, Proof)
+    ├── columns.rs      # Trace column definitions
+    ├── relations.rs    # LogUp lookup relations
+    ├── trace_gen.rs    # Trace to columnar format
+    ├── components/     # AIR constraint definitions
+    │   ├── mod.rs      # Component registry
+    │   ├── cpu/        # CPU execution constraints
+    │   ├── memory/     # Memory consistency constraints
+    │   └── display/    # Display update constraints
+    ├── prove.rs        # Proof generation pipeline
+    └── verify.rs       # Proof verification
 ```
 
 ## Design Principles
@@ -54,12 +66,14 @@ The architecture cleanly separates:
 
 1. **Execution** (`chip8` module) - Pure CHIP-8 semantics
 2. **Recording** (`trace` module) - Witness capture during execution
-3. **Verification** (`verify` module) - Constraint checking
-4. **Proving** (`stwo_air` module) - ZK circuit definition
+3. **Native Verification** (`verify` module) - Constraint checking in Rust
+4. **ZK Proving** (`prover` module) - Algebraic constraint definitions and proof generation
 
 This separation allows each layer to be developed and tested independently.
 
 ## Data Flow
+
+### Native Verification Flow
 
 ```
 ┌─────────┐     ┌─────────┐     ┌─────────┐
@@ -74,8 +88,20 @@ This separation allows each layer to be developed and tested independently.
                 └─────────┘     └─────────┘
 ```
 
-1. **Generation Phase**: The VM executes the ROM, recording witness data for each instruction
-2. **Verification Phase**: A fresh VM replays the trace, using recorded witness inputs, and checks all outputs match
+### ZK Proving Flow
+
+```
+┌─────────┐     ┌─────────┐     ┌─────────┐     ┌──────────┐
+│   ROM   │────▶│  Chip8  │────▶│  Trace  │────▶│ Trace    │
+└─────────┘     │   VM    │     │  (rows) │     │ Gen      │
+                └─────────┘     └─────────┘     └────┬─────┘
+                                                     │
+                                                     ▼
+┌─────────┐     ┌─────────┐     ┌─────────┐     ┌──────────┐
+│ Proof   │◀────│ STARK   │◀────│ LogUp   │◀────│ Raw      │
+│ (bytes) │     │ Prover  │     │ Sums    │     │ Traces   │
+└─────────┘     └─────────┘     └─────────┘     └──────────┘
+```
 
 ## Memory Layout
 
@@ -128,3 +154,39 @@ Each `step()` call:
 6. Returns outcome: `Continue`, `WaitForKey`, or `Halt`
 
 The verifier replays this exact sequence, checking that recorded witness data matches fresh execution.
+
+## Prover Architecture
+
+The prover module follows the architecture established by [stark-v](https://github.com/AntoineFONDEUR/stark-v):
+
+### Trace Tables
+
+| Table | Columns | Purpose |
+|-------|---------|---------|
+| CPU | 72 | Instruction execution, state transitions |
+| Memory | 8 | Sorted memory access log |
+| Display | 7 | Pixel update log |
+
+### Column Categories (CPU Table)
+
+| Category | Columns | Description |
+|----------|---------|-------------|
+| Clock & PC | 2 | `clk`, `pc` |
+| Opcode | 2 | `opcode_hi`, `opcode_lo` |
+| Decoded fields | 6 | `n1`, `x`, `y`, `n`, `kk`, `nnn` |
+| Registers | 16 | `v0` through `vf` |
+| Other state | 6 | `i_reg`, `sp`, `dt`, `st`, `rng_state`, `rng_output` |
+| Input | 2 | `key_mask`, `timer_tick` |
+| Instruction flags | 35 | One-hot selector per opcode |
+| Operation counts | 2 | `mem_op_count`, `pixel_op_count` |
+| Reserved | 1 | Future use |
+
+### LogUp Protocol
+
+Memory and display consistency uses the LogUp permutation argument:
+
+1. **CPU side**: For each memory read/write, add `+1/denominator` or `-1/denominator` to the sum
+2. **Memory table side**: For each sorted entry, add the corresponding fraction
+3. **Constraint**: The total sum must equal zero
+
+The denominator is computed from lookup elements (random field elements derived via Fiat-Shamir) combined with the access tuple (address, value, clock, is_write).

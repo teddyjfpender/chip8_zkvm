@@ -1,34 +1,139 @@
 # chip8-stwo-vm
 
-A CHIP-8 interpreter with a *trace (witness) format* and a deterministic *native trace verifier*.
+A CHIP-8 virtual machine with zero-knowledge proof capabilities using the STWO proving system.
 
-This repository is intended as a stepping stone toward a STWO-based zkVM for CHIP-8 in the style of [stark-v](https://github.com/AntoineFONDEUR/stark-v):
+This project implements a complete zkVM for CHIP-8, allowing you to generate cryptographic proofs that a program executed correctly without revealing the execution trace.
 
-- `chip8` module: a fairly complete CHIP-8 CPU + memory + display implementation.
-- `trace` module: records per-instruction witness events (memory ops, display pixel toggles, RNG byte, key mask, timer ticks).
-- `verify` module: replays a trace against a ROM and checks every step is consistent.
+## Features
 
-In a real zkVM, the `verify` logic is what you would express as AIR constraints.  
-An **optional** (feature-gated) `stwo_air` module is provided as a scaffold.
+- **CHIP-8 Interpreter** - Complete implementation of all 35 CHIP-8 opcodes
+- **Execution Traces** - Records per-instruction witness data (memory ops, display updates, RNG, input)
+- **Native Verification** - Deterministic trace replay to validate execution correctness
+- **ZK Proving** - STWO-based zero-knowledge proofs of program execution
+- **Configurable Quirks** - Support for various CHIP-8 implementation variants
 
-## Quick start
-
-```bash
-cargo run --release -- run roms/demo.ch8 --steps 32 --seed 123 --verify
-```
-
-### Notes
-
-- CHIP-8 has several well-known "quirks" (shift instructions and whether `Fx55/Fx65` increment `I`). See `src/chip8/config.rs`.
-- Timers (`DT`/`ST`) are treated as *explicit witness* by default (`TimerTickPolicy::Explicit`): the caller decides when a 60Hz tick occurs.
-
-## STWO integration
-
-Enable with:
+## Quick Start
 
 ```bash
-cargo build --features stwo
+# Run a ROM with native trace verification
+cargo run --release -- run roms/demo.ch8 --steps 100 --verify
+
+# Generate a ZK proof of execution
+cargo run --release --features stwo -- run roms/demo.ch8 --steps 100 --prove
+
+# Both verification modes
+cargo run --release --features stwo -- run roms/demo.ch8 --steps 100 --verify --prove
+
+# Save proof to custom file
+cargo run --release --features stwo -- run roms/demo.ch8 --steps 100 --prove --proof output.bin
 ```
 
-The `stwo_air` module is currently a **scaffold** (it compiles only once you complete the AIR and hook it into STWO's proving pipeline).
+## CLI Usage
 
+```
+chip8-stwo-vm run <rom.ch8> [OPTIONS]
+
+OPTIONS:
+  --steps N      Execute N instructions (default: 1000)
+  --seed S       RNG seed (default: 0xC0FFEE)
+  --verify       Verify trace after execution (native verifier)
+  --prove        Generate ZK proof (requires --features stwo)
+  --proof FILE   Write proof to FILE (default: proof.bin)
+```
+
+## Building
+
+```bash
+# Standard build (native execution + verification)
+cargo build --release
+
+# With ZK proving support
+cargo build --release --features stwo
+
+# Run tests
+cargo test --features stwo
+```
+
+## Architecture
+
+The project is organized into four main modules:
+
+| Module | Purpose |
+|--------|---------|
+| `chip8` | CHIP-8 interpreter (CPU, memory, display, RNG) |
+| `trace` | Execution trace generation with witness capture |
+| `verify` | Native trace verification (deterministic replay) |
+| `prover` | ZK proof generation and verification (STWO-based) |
+
+### Prover Module Structure
+
+```
+src/prover/
+├── mod.rs          # Module exports
+├── types.rs        # Core types (M31, QM31, Claim, Proof)
+├── columns.rs      # Trace column definitions (72 CPU, 8 memory, 7 display)
+├── relations.rs    # LogUp lookup relations
+├── trace_gen.rs    # Trace to columnar format conversion
+├── components/     # AIR constraint definitions
+│   ├── cpu/        # CPU execution constraints
+│   ├── memory/     # Memory consistency constraints
+│   └── display/    # Display update constraints
+├── prove.rs        # Proof generation pipeline
+└── verify.rs       # Proof verification
+```
+
+## How It Works
+
+1. **Execution**: The CHIP-8 VM executes a ROM, recording witness data for each instruction
+2. **Trace Generation**: Converts execution trace to columnar format with 72 CPU columns, memory table, and display table
+3. **Proof Generation**: Creates STARK proof using Circle STARKs over the M31 field
+4. **Verification**: Verifies proof without access to the full execution trace
+
+### Trace Columns
+
+The prover uses three AIR tables:
+
+- **CPU Table** (72 columns): Clock, PC, registers V0-VF, I, SP, DT, ST, decoded opcode fields, instruction flags, memory/display operation counts
+- **Memory Table** (8 columns): Address space, address, clock, value, is_write, multiplicity, prev_clk, prev_value
+- **Display Table** (7 columns): Clock, x, y, prev_value, new_value, collision, multiplicity
+
+### LogUp Protocol
+
+Memory and display consistency is enforced using the LogUp permutation argument:
+- CPU memory reads/writes must match entries in the sorted memory table
+- Display pixel operations must match entries in the display table
+- The sum of LogUp fractions must equal zero for a valid trace
+
+## Configuration
+
+CHIP-8 has several implementation variants ("quirks"). Configure via `Chip8Config`:
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `shift_uses_vy` | `false` | `8xy6`/`8xyE` shift Vy instead of Vx |
+| `load_store_increments_i` | `false` | `Fx55`/`Fx65` increment I |
+| `set_vf_on_i_overflow` | `false` | Set VF=1 on I overflow |
+| `timer_tick_policy` | `Explicit` | Timer decrement mode |
+
+## Documentation
+
+Detailed documentation is available in the `docs/` directory:
+
+- [Architecture](docs/architecture.md) - System design and module organization
+- [CHIP-8 Interpreter](docs/chip8-interpreter.md) - Instruction set and machine state
+- [Trace Format](docs/trace-format.md) - Witness generation and structure
+- [Verification](docs/verification.md) - Native trace replay
+- [STWO Integration](docs/stwo-integration.md) - ZK proving details
+- [Configuration](docs/configuration.md) - Quirk modes
+- [API Reference](docs/api-reference.md) - Public types and functions
+
+## References
+
+- [STWO](https://github.com/starkware-libs/stwo) - Circle STARK proving system
+- [stark-v](https://github.com/AntoineFONDEUR/stark-v) - RISC-V zkVM using STWO (architectural reference)
+- [Circle STARKs Paper](https://eprint.iacr.org/2024/278)
+- [CHIP-8 Technical Reference](http://devernay.free.fr/hacks/chip8/C8TECH10.HTM)
+
+## License
+
+MIT OR Apache-2.0
