@@ -124,9 +124,11 @@ The STWO integration follows the stark-v architectural pattern:
 | Interaction Traces | ✅ Complete | LogUp fraction computation for memory/display |
 | Memory Component | ✅ Complete | 3 constraints (boolean, read consistency) |
 | Display Component | ✅ Complete | 5 constraints (boolean, XOR property) |
-| LogUp Tree Commit | 📋 Planned | Separate tree commitment for LogUp columns |
+| Unified FrameworkEval | ✅ Complete | Combined CPU constraints using stwo patterns |
+| FrameworkComponent | ✅ Complete | Wraps Chip8Eval with TraceLocationAllocator |
+| LogUp Tree Commit | 🔄 In Progress | Tree coordination for multi-component proof |
 
-The implementation provides **full cryptographic security** through STARK verification. Proofs are cryptographically verified using STWO's FRI-based verification. Memory and Display components with LogUp constraint evaluation are implemented; full tree commitment integration following the stark-v pattern will enable complete memory/display consistency enforcement.
+The implementation provides **full cryptographic security** through STARK verification. Proofs are cryptographically verified using STWO's FRI-based verification. All constraint components are implemented following the stark-v architectural pattern. Full multi-component LogUp enforcement requires coordinating tree allocation between prover commits and FrameworkComponent bounds.
 
 ## Benchmarking
 

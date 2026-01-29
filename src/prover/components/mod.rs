@@ -4,13 +4,16 @@
 //! - CPU: Instruction decode and execution constraints
 //! - Memory: Memory access consistency via LogUp
 //! - Display: Pixel operation constraints
+//! - Unified: Combined component using FrameworkEval for LogUp coordination
 
 pub mod cpu;
 pub mod display;
 pub mod memory;
+pub mod unified;
 
 use stwo::prover::backend::simd::SimdBackend;
 use stwo::prover::ComponentProver;
+use stwo_constraint_framework::{FrameworkComponent, TraceLocationAllocator};
 
 use super::relations::LookupElements;
 use super::types::{Claim, InteractionClaim};
@@ -22,9 +25,15 @@ pub struct Components {
     pub memory_constraints: memory::MemoryConstraints,
     pub display_constraints: display::DisplayConstraints,
 
-    /// Actual components for proving
+    /// Unified component using FrameworkComponent
+    unified_component: FrameworkComponent<unified::Chip8Eval>,
+
+    /// Manual CPU component (kept for reference)
+    #[allow(dead_code)]
     cpu_component: cpu::CpuComponent,
+    #[allow(dead_code)]
     memory_component: memory::MemoryComponent,
+    #[allow(dead_code)]
     display_component: display::DisplayComponent,
 }
 
@@ -42,17 +51,22 @@ impl Components {
         let display_constraints =
             display::DisplayConstraints::new(claim.display_log_size, lookup_elements.clone());
 
-        // Create actual components for proving
-        let cpu_component = cpu::CpuComponent::new(claim.cpu_log_size, lookup_elements.clone());
+        // Create unified component using FrameworkComponent with TraceLocationAllocator
+        let mut allocator = TraceLocationAllocator::default();
+        let chip8_eval = unified::Chip8Eval::new(claim.cpu_log_size, lookup_elements.clone());
+        let unified_component = FrameworkComponent::new(
+            &mut allocator,
+            chip8_eval,
+            interaction_claim.total_sum().into(), // Claimed LogUp sum
+        );
 
-        // Memory component with claimed sum from interaction trace
+        // Keep manual components for reference/testing
+        let cpu_component = cpu::CpuComponent::new(claim.cpu_log_size, lookup_elements.clone());
         let memory_component = memory::MemoryComponent::new(
             claim.memory_log_size,
             lookup_elements.clone(),
             interaction_claim.memory_sum_qm31().into(),
         );
-
-        // Display component with claimed sum
         let display_component = display::DisplayComponent::new(
             claim.display_log_size,
             lookup_elements.clone(),
@@ -63,6 +77,7 @@ impl Components {
             cpu,
             memory_constraints,
             display_constraints,
+            unified_component,
             cpu_component,
             memory_component,
             display_component,
@@ -71,20 +86,24 @@ impl Components {
 
     /// Get all component provers for STARK proving.
     ///
-    /// NOTE: Currently only CPU component is included because Memory and Display
-    /// components need proper tree location coordination. The Memory and Display
-    /// traces are committed for future constraint verification, but their
-    /// components don't participate in the proof yet.
+    /// NOTE: Using manual CpuComponent for now since the unified FrameworkComponent
+    /// requires coordinating tree allocation with the commitment scheme.
+    /// The unified component is available for future integration when full
+    /// tree coordination is implemented.
     pub fn provers(&self) -> Vec<&dyn ComponentProver<SimdBackend>> {
-        // For now, only include CPU component
-        // Memory and Display components will be added when tree structure is unified
+        // Use manual CPU component (tree structure matches our commits)
         vec![&self.cpu_component]
     }
 
     /// Get all component verifiers.
     pub fn verifiers(&self) -> Vec<&dyn stwo::core::air::Component> {
-        // For now, only include CPU component
         vec![&self.cpu_component]
+    }
+
+    /// Get unified component (for future full LogUp integration).
+    #[allow(dead_code)]
+    pub fn unified_component(&self) -> &FrameworkComponent<unified::Chip8Eval> {
+        &self.unified_component
     }
 
     /// Get the memory component for future use.
