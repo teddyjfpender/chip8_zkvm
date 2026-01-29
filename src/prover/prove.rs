@@ -154,27 +154,27 @@ fn draw_lookup_elements_from_channel(channel: &mut Blake2sChannel) -> LookupElem
 }
 
 /// Serialize the STARK proof to bytes.
-fn serialize_stark_proof<H: stwo::core::vcs::MerkleHasher>(
-    _proof: &stwo::core::proof::StarkProof<H>,
+fn serialize_stark_proof(
+    proof: &stwo::core::proof::StarkProof<stwo::core::vcs::blake2_merkle::Blake2sMerkleHasher>,
     claim: &Claim,
 ) -> Vec<u8> {
-    // For now, create a structured placeholder that encodes the proof metadata
-    // Full serialization would use bincode or similar
     let mut bytes = Vec::new();
 
     // Magic bytes
     bytes.extend_from_slice(b"CHIP8ZK");
 
-    // Version
-    bytes.push(2); // Version 2 = real STARK proof
+    // Version 3 = full serialized STARK proof
+    bytes.push(3);
 
     // Claim sizes
     bytes.extend_from_slice(&claim.cpu_log_size.to_le_bytes());
     bytes.extend_from_slice(&claim.memory_log_size.to_le_bytes());
     bytes.extend_from_slice(&claim.display_log_size.to_le_bytes());
 
-    // Proof structure indicator
-    bytes.extend_from_slice(b"STARK");
+    // Serialize actual STARK proof using bincode
+    let proof_bytes = bincode::serialize(proof).expect("STARK proof serialization failed");
+    bytes.extend_from_slice(&(proof_bytes.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&proof_bytes);
 
     bytes
 }

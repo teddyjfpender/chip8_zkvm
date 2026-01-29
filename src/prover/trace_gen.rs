@@ -151,11 +151,11 @@ pub fn generate_traces(trace: &Trace, rom: &[u8]) -> Result<(RawTraces, PublicDa
     let initial_state = &trace.rows[0].state_before;
     let final_state = &trace.final_state;
 
-    let mut rom_hash = [0u8; 32];
-    // Simple commitment: first 32 bytes of ROM (or pad)
-    for (i, &b) in rom.iter().take(32).enumerate() {
-        rom_hash[i] = b;
-    }
+    // Cryptographic ROM commitment using Blake2s
+    use blake2::{Blake2s256, Digest};
+    let mut hasher = Blake2s256::new();
+    hasher.update(rom);
+    let rom_hash: [u8; 32] = hasher.finalize().into();
 
     let public_data = PublicData {
         initial_pc: initial_state.pc,
