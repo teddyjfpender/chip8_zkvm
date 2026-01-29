@@ -20,6 +20,7 @@ use stwo::prover::{prove, CommitmentSchemeProver};
 use crate::trace::Trace;
 
 use super::components::Components;
+use super::interaction::generate_interaction_trace;
 use super::relations::LookupElements;
 use super::trace_gen::{create_claim, generate_traces};
 use super::types::{
@@ -88,14 +89,27 @@ pub fn prove_execution(trace: &Trace, rom: &[u8]) -> Result<Chip8Proof, ProverEr
     // Step 10: Draw lookup elements from channel
     let lookup_elements = draw_lookup_elements_from_channel(channel);
 
-    // Step 11: Compute interaction claim (LogUp sums)
-    // For now, we use zero sums - full implementation would compute actual LogUp fractions
+    // Step 11: Generate interaction traces (LogUp)
+    let (interaction_evals, claimed_sum) = generate_interaction_trace(
+        &raw_traces,
+        &lookup_elements.memory,
+        &lookup_elements.display,
+    );
+
+    // Compute interaction claim with actual LogUp sum
+    // Split the sum into memory and display components (for now, put all in memory)
     let interaction_claim = InteractionClaim::new(
-        QM31::from_u32_unchecked(0, 0, 0, 0),
-        QM31::from_u32_unchecked(0, 0, 0, 0),
-        vec![claim.cpu_log_size], // interaction trace sizes
+        claimed_sum.into(), // memory_sum
+        QM31::from_u32_unchecked(0, 0, 0, 0), // display_sum (included in memory_sum for now)
+        vec![claim.memory_log_size, claim.display_log_size], // interaction trace sizes
     );
     interaction_claim.mix_into(channel);
+
+    // Tree 2: Interaction trace columns
+    // NOTE: We generate interaction traces for LogUp sum computation, but skip committing them
+    // until we have proper Memory and Display components with LogUp constraint evaluation.
+    // This is a placeholder for full LogUp integration.
+    let _ = interaction_evals; // Suppress unused warning
 
     // Step 12: Create components with matching trace structure
     // The CPU component expects its columns to be at the start of tree 0

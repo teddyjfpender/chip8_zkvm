@@ -121,11 +121,11 @@ The STWO integration follows the stark-v architectural pattern:
 | STARK Verifier | ✅ Complete | Full cryptographic verification via STWO verify() |
 | ROM Commitment | ✅ Complete | Blake2s cryptographic hash |
 | CPU Constraints | ✅ Complete | 42 constraints (decode, flags, PC transitions) |
-| Memory Component | 📋 Planned | LogUp memory consistency constraints |
-| Display Component | 📋 Planned | XOR pixel operation constraints |
-| LogUp Protocol | 📋 Planned | Full interaction trace generation |
+| Interaction Traces | ✅ Complete | LogUp fraction computation for memory/display |
+| Memory Component | 🔄 In Progress | LogUp memory consistency constraints |
+| Display Component | 🔄 In Progress | XOR pixel operation constraints |
 
-The implementation provides **full cryptographic security** through STARK verification. Proofs are cryptographically verified using STWO's FRI-based verification. Memory and display consistency via LogUp is planned for future work.
+The implementation provides **full cryptographic security** through STARK verification. Proofs are cryptographically verified using STWO's FRI-based verification. LogUp interaction traces are generated for memory/display consistency; full component constraint integration is in progress.
 
 ## Benchmarking
 

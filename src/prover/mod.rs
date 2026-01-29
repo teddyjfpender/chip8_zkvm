@@ -12,6 +12,7 @@ pub mod types;
 pub mod columns;
 pub mod relations;
 pub mod trace_gen;
+pub mod interaction;
 pub mod components;
 pub mod prove;
 pub mod verify;
