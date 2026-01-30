@@ -46,3 +46,6 @@ pub mod verify;
 
 #[cfg(feature = "stwo")]
 pub mod prover;
+
+#[cfg(feature = "ui")]
+pub mod ui;
