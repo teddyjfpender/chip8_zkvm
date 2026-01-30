@@ -2,6 +2,8 @@
 //!
 //! Uses the Timendus CHIP-8 Test Suite: https://github.com/Timendus/chip8-test-suite
 
+mod opcode_tests;
+
 use crate::chip8::{Chip8, Chip8Config};
 
 /// Test ROM paths relative to the crate root
