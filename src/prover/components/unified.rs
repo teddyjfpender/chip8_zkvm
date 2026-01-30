@@ -3,12 +3,17 @@
 //! This module provides FrameworkEval implementations for CPU, Memory, and Display.
 //! Following the stark-v pattern, each component handles its own constraints and
 //! uses a shared TraceLocationAllocator for column position tracking.
+//!
+//! LogUp Integration:
+//! - Each evaluator calls add_to_relation!() for LogUp entries
+//! - finalize_logup_in_pairs() is called at the end to create interaction columns
+//! - The same relations are used in interaction.rs for witness generation
 
 use num_traits::{One, Zero};
-use stwo_constraint_framework::{EvalAtRow, FrameworkEval};
+use stwo_constraint_framework::{EvalAtRow, FrameworkEval, RelationEntry};
 
 use crate::prover::columns::{cpu as cpu_cols, memory as mem_cols, display as disp_cols};
-use crate::prover::relations::{LookupElements, MemoryElements};
+use crate::prover::relations::{LookupElements, MemoryRelation, DisplayRelation};
 
 /// Number of CPU trace columns.
 pub const NUM_CPU_COLUMNS: usize = cpu_cols::NUM_COLUMNS;
@@ -29,15 +34,15 @@ pub const NUM_INSTRUCTION_FLAGS: usize = 34;
 #[derive(Clone)]
 pub struct MemoryEval {
     pub log_size: u32,
-    /// Memory relation for LogUp
-    pub memory_relation: MemoryElements,
+    /// Memory relation for LogUp (same object used in interaction trace generation)
+    pub memory_relation: MemoryRelation,
 }
 
 impl MemoryEval {
     pub fn new(log_size: u32, lookup_elements: LookupElements) -> Self {
         Self {
             log_size,
-            memory_relation: lookup_elements.memory_relation,
+            memory_relation: lookup_elements.memory.clone(),
         }
     }
 }
@@ -81,16 +86,17 @@ impl FrameworkEval for MemoryEval {
             (one.clone() - is_first_access) * (one - is_write.clone()) * (value.clone() - prev_value),
         );
 
-        // TODO: LogUp integration pending proper random element consistency
-        // The interaction trace generator and evaluator must use the same random elements.
-        // For now, LogUp is tracked but not enforced via finalize_logup_in_pairs().
-        //
-        // Future work:
-        // 1. Generate interaction traces using the relation's combine() method
-        // 2. Commit interaction traces as Tree 2
-        // 3. Call finalize_logup_in_pairs() here
-        // 4. Verify LogUp sum = 0 in verifier
-        let _ = (&self.memory_relation, &multiplicity, &addr_space, &addr, &clk, &value, &is_write);
+        // LogUp: Memory table is a PRODUCER - emit +multiplicity for each entry
+        // Relation tuple: (addr_space, addr, clk, value, is_write)
+        // The same relation is used in interaction.rs for witness generation
+        eval.add_to_relation(RelationEntry::new(
+            &self.memory_relation,
+            multiplicity.into(),
+            &[addr_space, addr, clk, value, is_write],
+        ));
+
+        // Finalize LogUp - pairs entries and creates interaction column structure
+        eval.finalize_logup_in_pairs();
 
         eval
     }
@@ -101,17 +107,20 @@ impl FrameworkEval for MemoryEval {
 // ============================================================================
 
 /// Display component evaluator using FrameworkEval.
-/// Reads 7 columns and applies 5 constraints.
+/// Reads 7 columns and applies 5 constraints + LogUp relation.
 #[derive(Clone)]
 pub struct DisplayEval {
     pub log_size: u32,
-    #[allow(dead_code)]
-    pub lookup_elements: LookupElements,
+    /// Display relation for LogUp (same object used in interaction trace generation)
+    pub display_relation: DisplayRelation,
 }
 
 impl DisplayEval {
     pub fn new(log_size: u32, lookup_elements: LookupElements) -> Self {
-        Self { log_size, lookup_elements }
+        Self {
+            log_size,
+            display_relation: lookup_elements.display.clone(),
+        }
     }
 }
 
@@ -126,9 +135,9 @@ impl FrameworkEval for DisplayEval {
 
     fn evaluate<E: EvalAtRow>(&self, mut eval: E) -> E {
         // Read display columns in order (7 columns)
-        let _clk = eval.next_trace_mask();
-        let _x = eval.next_trace_mask();
-        let _y = eval.next_trace_mask();
+        let clk = eval.next_trace_mask();
+        let x = eval.next_trace_mask();
+        let y = eval.next_trace_mask();
         let prev_value = eval.next_trace_mask();
         let new_value = eval.next_trace_mask();
         let collision = eval.next_trace_mask();
@@ -145,14 +154,26 @@ impl FrameworkEval for DisplayEval {
         // Constraint 3: XOR property - (new_value - prev_value) * (new_value - (1 - prev_value)) = 0
         eval.add_constraint(
             (new_value.clone() - prev_value.clone())
-                * (new_value.clone() - (one.clone() - prev_value)),
+                * (new_value.clone() - (one.clone() - prev_value.clone())),
         );
 
         // Constraint 4: collision is boolean
         eval.add_constraint(collision.clone() * (one.clone() - collision));
 
         // Constraint 5: multiplicity is boolean
-        eval.add_constraint(multiplicity.clone() * (one.clone() - multiplicity));
+        eval.add_constraint(multiplicity.clone() * (one.clone() - multiplicity.clone()));
+
+        // LogUp: Display table is a PRODUCER - emit +multiplicity for each entry
+        // Relation tuple: (clk, x, y, prev_value, new_value)
+        // The same relation is used in interaction.rs for witness generation
+        eval.add_to_relation(RelationEntry::new(
+            &self.display_relation,
+            multiplicity.into(),
+            &[clk, x, y, prev_value, new_value],
+        ));
+
+        // Finalize LogUp - pairs entries and creates interaction column structure
+        eval.finalize_logup_in_pairs();
 
         eval
     }

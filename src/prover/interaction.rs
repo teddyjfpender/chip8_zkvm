@@ -4,10 +4,9 @@
 //! - Memory accesses in CPU trace match entries in memory trace
 //! - Display operations in CPU trace match entries in display trace
 //!
-//! The LogUp protocol uses fractions: sum(numerator/denominator) = 0
-//! - Memory/display traces "produce" entries: +1/denom
-//! - CPU trace "consumes" entries: -1/denom
-//! When all accesses match, the fractions cancel to zero.
+//! Following stark-v pattern: Uses the SAME relation objects as the evaluators
+//! to compute denominators via combine() method. This ensures denominators match
+//! exactly between witness generation and constraint verification.
 
 use num_traits::Zero;
 use stwo::core::fields::m31::BaseField;
@@ -18,61 +17,84 @@ use stwo::prover::backend::simd::qm31::PackedSecureField;
 use stwo::prover::backend::simd::SimdBackend;
 use stwo::prover::poly::circle::CircleEvaluation;
 use stwo::prover::poly::BitReversedOrder;
-use stwo_constraint_framework::LogupTraceGenerator;
+use stwo_constraint_framework::{LogupTraceGenerator, Relation};
 
 use super::columns::{memory as mem_cols, display as disp_cols};
+use super::relations::LookupElements;
 use super::trace_gen::RawTraces;
-use super::types::{M31 as M31Type, QM31};
+use super::types::M31 as M31Type;
+
+/// Result of interaction trace generation.
+pub struct InteractionTraceResult {
+    /// Interaction trace columns.
+    pub columns: ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
+    /// Claimed memory sum.
+    pub memory_sum: SecureField,
+    /// Claimed display sum.
+    pub display_sum: SecureField,
+    /// Log sizes of the interaction columns (one per column).
+    pub log_sizes: Vec<u32>,
+}
 
 /// Generate interaction traces for LogUp consistency.
+///
+/// Uses the SAME LookupElements (relations) as the evaluators to ensure
+/// denominators match exactly.
 ///
 /// Returns:
 /// - Interaction trace columns (CircleEvaluations)
 /// - Claimed sum (should be zero for valid execution)
+/// - Log sizes of each column (for verifier commitment)
 pub fn generate_interaction_trace(
     raw_traces: &RawTraces,
-    memory_elements: &[QM31; 5],
-    display_elements: &[QM31; 5],
-) -> (
-    ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-    SecureField,
-) {
-    // Generate memory interaction trace
-    let (memory_trace, memory_sum) =
-        generate_memory_interaction(&raw_traces.memory, raw_traces.memory_log_size, memory_elements);
-
-    // Generate display interaction trace
-    let (display_trace, display_sum) =
-        generate_display_interaction(&raw_traces.display, raw_traces.display_log_size, display_elements);
-
-    // Generate CPU consumption trace (negative contributions)
-    let (cpu_trace, cpu_sum) = generate_cpu_consumption_interaction(
-        &raw_traces.cpu,
-        raw_traces.cpu_log_size,
-        memory_elements,
-        display_elements,
+    lookup_elements: &LookupElements,
+) -> InteractionTraceResult {
+    // Generate memory interaction trace using memory relation
+    let (memory_trace, memory_sum) = generate_memory_interaction(
+        &raw_traces.memory,
+        raw_traces.memory_log_size,
+        &lookup_elements.memory,
     );
+
+    // Generate display interaction trace using display relation
+    let (display_trace, display_sum) = generate_display_interaction(
+        &raw_traces.display,
+        raw_traces.display_log_size,
+        &lookup_elements.display,
+    );
+
+    // Capture actual log sizes from the generated columns
+    let mut log_sizes = Vec::new();
+    for col in &memory_trace {
+        log_sizes.push(col.domain.log_size());
+    }
+    for col in &display_trace {
+        log_sizes.push(col.domain.log_size());
+    }
 
     // Combine all traces
     let mut all_traces = Vec::new();
     all_traces.extend(memory_trace);
     all_traces.extend(display_trace);
-    all_traces.extend(cpu_trace);
 
-    // Total sum should be zero for valid trace
-    let total_sum = memory_sum + display_sum + cpu_sum;
-
-    (all_traces, total_sum)
+    InteractionTraceResult {
+        columns: all_traces,
+        memory_sum,
+        display_sum,
+        log_sizes,
+    }
 }
 
 /// Minimum log size for SIMD operations (LOG_N_LANES = 4 for 16-lane SIMD).
 const MIN_LOG_SIZE: u32 = 4;
 
-/// Generate interaction trace for memory table (produces +1 for each entry).
-fn generate_memory_interaction(
+/// Generate interaction trace for memory table (produces +multiplicity for each entry).
+///
+/// Uses the memory relation's combine() method to compute denominators.
+fn generate_memory_interaction<R: Relation<PackedBaseField, PackedSecureField>>(
     memory_cols: &[Vec<M31Type>],
     log_size: u32,
-    elements: &[QM31; 5],
+    relation: &R,
 ) -> (
     ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
     SecureField,
@@ -88,15 +110,6 @@ fn generate_memory_interaction(
 
     let mut logup_gen = LogupTraceGenerator::new(effective_log_size);
     let mut col_gen = logup_gen.new_col();
-
-    // Convert elements to packed format
-    let packed_elements: [PackedSecureField; 5] = [
-        PackedSecureField::broadcast(elements[0].into()),
-        PackedSecureField::broadcast(elements[1].into()),
-        PackedSecureField::broadcast(elements[2].into()),
-        PackedSecureField::broadcast(elements[3].into()),
-        PackedSecureField::broadcast(elements[4].into()),
-    ];
 
     for vec_row in 0..simd_size {
         // Gather values for this SIMD vector
@@ -126,13 +139,15 @@ fn generate_memory_interaction(
         let packed_is_write = PackedBaseField::from_array(is_write_vals);
         let packed_mult = PackedBaseField::from_array(mult_vals);
 
-        // Compute denominator: z + alpha^0*addr_space + alpha^1*addr + alpha^2*clk + alpha^3*value + alpha^4*is_write
-        let denom = packed_elements[0]
-            + PackedSecureField::from(packed_addr_space)
-            + packed_elements[1] * PackedSecureField::from(packed_addr)
-            + packed_elements[2] * PackedSecureField::from(packed_clk)
-            + packed_elements[3] * PackedSecureField::from(packed_value)
-            + packed_elements[4] * PackedSecureField::from(packed_is_write);
+        // Use relation's combine() method - SAME formula as evaluator's add_to_relation!
+        // This ensures denominators match exactly
+        let denom: PackedSecureField = relation.combine(&[
+            packed_addr_space,
+            packed_addr,
+            packed_clk,
+            packed_value,
+            packed_is_write,
+        ]);
 
         // Numerator is multiplicity (positive = produce)
         let numerator = PackedSecureField::from(packed_mult);
@@ -144,11 +159,13 @@ fn generate_memory_interaction(
     logup_gen.finalize_last()
 }
 
-/// Generate interaction trace for display table (produces +1 for each entry).
-fn generate_display_interaction(
+/// Generate interaction trace for display table (produces +multiplicity for each entry).
+///
+/// Uses the display relation's combine() method to compute denominators.
+fn generate_display_interaction<R: Relation<PackedBaseField, PackedSecureField>>(
     display_cols: &[Vec<M31Type>],
     log_size: u32,
-    elements: &[QM31; 5],
+    relation: &R,
 ) -> (
     ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
     SecureField,
@@ -164,14 +181,6 @@ fn generate_display_interaction(
 
     let mut logup_gen = LogupTraceGenerator::new(effective_log_size);
     let mut col_gen = logup_gen.new_col();
-
-    let packed_elements: [PackedSecureField; 5] = [
-        PackedSecureField::broadcast(elements[0].into()),
-        PackedSecureField::broadcast(elements[1].into()),
-        PackedSecureField::broadcast(elements[2].into()),
-        PackedSecureField::broadcast(elements[3].into()),
-        PackedSecureField::broadcast(elements[4].into()),
-    ];
 
     for vec_row in 0..simd_size {
         let mut clk_vals = [BaseField::zero(); N_LANES];
@@ -200,13 +209,14 @@ fn generate_display_interaction(
         let packed_new = PackedBaseField::from_array(new_vals);
         let packed_mult = PackedBaseField::from_array(mult_vals);
 
-        // Compute denominator: z + alpha^0*clk + alpha^1*x + alpha^2*y + alpha^3*prev + alpha^4*new
-        let denom = packed_elements[0]
-            + PackedSecureField::from(packed_clk)
-            + packed_elements[1] * PackedSecureField::from(packed_x)
-            + packed_elements[2] * PackedSecureField::from(packed_y)
-            + packed_elements[3] * PackedSecureField::from(packed_prev)
-            + packed_elements[4] * PackedSecureField::from(packed_new);
+        // Use relation's combine() method - SAME formula as evaluator's add_to_relation!
+        let denom: PackedSecureField = relation.combine(&[
+            packed_clk,
+            packed_x,
+            packed_y,
+            packed_prev,
+            packed_new,
+        ]);
 
         let numerator = PackedSecureField::from(packed_mult);
 
@@ -215,41 +225,6 @@ fn generate_display_interaction(
 
     col_gen.finalize_col();
     logup_gen.finalize_last()
-}
-
-/// Generate CPU consumption interaction (negative contributions for memory/display accesses).
-///
-/// For now, this returns zero contribution since we track accesses in memory/display tables.
-/// Full implementation would iterate CPU trace and emit -1 for each MEM_OP_COUNT/PIXEL_OP_COUNT.
-fn generate_cpu_consumption_interaction(
-    _cpu_cols: &[Vec<M31Type>],
-    _log_size: u32,
-    _memory_elements: &[QM31; 5],
-    _display_elements: &[QM31; 5],
-) -> (
-    ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-    SecureField,
-) {
-    // For a complete implementation, we would:
-    // 1. Iterate through CPU trace rows
-    // 2. For each memory operation, emit -1/denom(memory_relation)
-    // 3. For each display operation, emit -1/denom(display_relation)
-    //
-    // However, since we track the same accesses in memory/display tables with multiplicity=1,
-    // and those tables emit +1/denom, the CPU should emit -1/denom for the same entries.
-    //
-    // For now, we rely on the memory/display multiplicity columns to balance.
-    // The multiplicity in memory/display tables represents:
-    // - How many times this (addr, clk, value) tuple was accessed
-    //
-    // A complete LogUp would have:
-    // - Memory table: +multiplicity/denom
-    // - CPU trace: -count/denom (where count = number of accesses at that instruction)
-    //
-    // For simplicity, we set memory/display multiplicity = 1 and don't subtract from CPU.
-    // This means the LogUp sum won't be zero, but we can adjust this.
-
-    (vec![], SecureField::zero())
 }
 
 #[cfg(test)]
@@ -267,12 +242,12 @@ mod tests {
             display_log_size: 1,
         };
 
-        let memory_elements = [QM31::from_u32_unchecked(1, 2, 3, 4); 5];
-        let display_elements = [QM31::from_u32_unchecked(5, 6, 7, 8); 5];
+        let lookup_elements = LookupElements::dummy();
+        let result = generate_interaction_trace(&empty_traces, &lookup_elements);
 
-        let (trace, sum) = generate_interaction_trace(&empty_traces, &memory_elements, &display_elements);
-
-        assert!(trace.is_empty());
-        assert!(sum.is_zero());
+        assert!(result.columns.is_empty());
+        assert!(result.memory_sum.is_zero());
+        assert!(result.display_sum.is_zero());
+        assert!(result.log_sizes.is_empty());
     }
 }
