@@ -2,6 +2,7 @@
 //!
 //! This crate provides:
 //! - A complete CHIP-8 interpreter (`chip8` module)
+//! - WORMS-8 extended VM for high-fidelity games (`worms8` module)
 //! - Execution trace generation (`trace` module)
 //! - Native trace verification (`verify` module)
 //! - STWO-based ZK proving system (`prover` module, feature-gated)
@@ -14,6 +15,17 @@
 //! 3. Define AIR constraints for each instruction
 //! 4. Use LogUp for memory/display consistency
 //! 5. Generate STARK proof via STWO
+//!
+//! # WORMS-8 VM
+//!
+//! WORMS-8 extends CHIP-8 with:
+//! - 320×200 resolution with 256 colors (8-bit indexed)
+//! - 128KB addressable memory
+//! - Extended registers (X0-X3 16-bit, ACC 16-bit, FLAGS)
+//! - High-fidelity graphics (PSET, LINE, CIRCLE, FILL, BLIT)
+//! - Terrain physics (EXPLODE, COLLAPSE, TSAMPLE)
+//! - Physics helpers (SETVEL, ADDVEL, STEP, BOUNCE)
+//! - 16-bit math (ADD16, SUB16, MUL8, DIV16, SIN, COS)
 //!
 //! # Example
 //!
@@ -41,6 +53,7 @@
 #![cfg_attr(feature = "stwo", feature(portable_simd))]
 
 pub mod chip8;
+pub mod worms8;
 pub mod trace;
 pub mod verify;
 
@@ -49,6 +62,9 @@ pub mod prover;
 
 #[cfg(feature = "ui")]
 pub mod ui;
+
+#[cfg(feature = "ui")]
+pub mod worms8_ui;
 
 #[cfg(test)]
 mod tests;

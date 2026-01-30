@@ -9,6 +9,7 @@ This project implements a complete zkVM for CHIP-8, allowing you to generate cry
 - **CHIP-8 Interpreter** - Complete implementation of all 35 CHIP-8 opcodes
 - **SUPER-CHIP Support** - Hi-res mode (128x64), 16x16 sprites, scroll instructions
 - **XO-CHIP Support** - 64KB memory, 2 display planes, additional instructions
+- **WORMS-8 Game** - Turn-based artillery game with 320×200 256-color display, procedural terrain, physics
 - **Interactive Play Mode** - Play games with keyboard input, then prove execution
 - **Execution Traces** - Records per-instruction witness data (memory ops, display updates, RNG, input)
 - **Native Verification** - Deterministic trace replay to validate execution correctness
@@ -32,6 +33,9 @@ cargo run --release --features "ui,stwo" -- play roms/snake/snake.ch8 --prove
 
 # Play XO-CHIP game (t8nks)
 cargo run --release --features "ui,stwo" -- play roms/t8nks/t8nks.ch8 --xochip --prove
+
+# Play WORMS-8 artillery game
+cargo run --release --features ui -- play-worms8 --teams 2 --worms 2
 ```
 
 ## CLI Usage
@@ -42,10 +46,12 @@ chip8-stwo-vm - CHIP-8 VM with ZK proving capabilities
 USAGE:
   chip8-stwo-vm run <rom.ch8> [OPTIONS]
   chip8-stwo-vm play <rom.ch8> [OPTIONS]
+  chip8-stwo-vm play-worms8 [OPTIONS]
 
 COMMANDS:
   run            Execute ROM non-interactively (no keyboard input)
   play           Play ROM interactively, then generate proof (requires --features ui)
+  play-worms8    Play WORMS-8 artillery game (requires --features ui)
 
 OPTIONS:
   --steps N      Execute N instructions (default: 1000 for run, unlimited for play)
@@ -56,6 +62,10 @@ OPTIONS:
   --proof FILE   Write proof to FILE (default: proof.bin)
   --speed N      CPU speed in Hz for play mode (default: 20000)
   --debug        Enable debug output (play mode only)
+
+WORMS-8 OPTIONS:
+  --teams N      Number of teams (2-4, default: 2)
+  --worms N      Number of worms per team (1-4, default: 2)
 ```
 
 ## Interactive Play Mode
@@ -101,6 +111,68 @@ CHIP-8 Keypad:    Your Keyboard:
 
 The proof cryptographically attests that you played the game exactly as recorded - useful for verifiable high scores, speedruns, or competitive gaming!
 
+## WORMS-8 Interactive Play
+
+The `play-worms8` command launches an interactive turn-based artillery game built on an extended CHIP-8 VM. WORMS-8 features a 320×200 256-color display, procedural terrain, physics-based projectiles, and full ZK proof support.
+
+### Quick Start
+
+```bash
+# Play WORMS-8 (default: 2 teams, 2 worms each)
+cargo run --release --features ui -- play-worms8
+
+# Custom team configuration
+cargo run --release --features ui -- play-worms8 --teams 3 --worms 2
+
+# With ZK proof generation
+cargo run --release --features "ui,stwo" -- play-worms8 --teams 2 --worms 3 --prove
+```
+
+### Options
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `--teams N` | 2 | Number of teams (2-4) |
+| `--worms N` | 2 | Number of worms per team (1-4) |
+| `--prove` | false | Generate ZK proof after game ends |
+| `--proof FILE` | proof.bin | Output file for proof |
+
+### Controls
+
+| Key | Action |
+|-----|--------|
+| `←` / `→` | Adjust aim angle |
+| `↑` / `↓` | Adjust power |
+| `Space` | Fire weapon |
+| `Enter` | End turn early |
+| `Tab` / `Backspace` | Cycle through weapons |
+| `ESC` | Exit game |
+
+### Game Features
+
+- **Turn-based gameplay** - Teams alternate turns with a fixed time limit
+- **Procedural terrain** - Generated using Perlin noise with caves and varying materials
+- **Wind system** - Affects projectile trajectories, changes each turn
+- **Multiple weapons** - Bazooka, grenade, shotgun, airstrike, and more
+- **Destructible terrain** - Explosions create craters and can cause worms to fall
+- **Physics simulation** - Gravity, bounce, and collision detection
+- **Camera tracking** - Follows active worm and projectiles
+- **Health system** - Worms have HP that depletes from damage
+- **Team colors** - Each team has a distinct color (red, blue, green, yellow)
+
+### Architecture
+
+WORMS-8 extends the standard CHIP-8 VM:
+
+| Feature | CHIP-8 | WORMS-8 |
+|---------|--------|---------|
+| Display | 64×32 mono | 320×200 256-color |
+| Memory | 4KB | 128KB |
+| Colors | 1-bit | 8-bit palette |
+| Input | 16-key hex | Arrow keys + actions |
+
+The game state is fully deterministic, enabling replay and ZK proof generation for verifiable gameplay.
+
 ## Building
 
 ```bash
@@ -141,6 +213,7 @@ The project is organized into five main modules:
 | Module | Purpose |
 |--------|---------|
 | `chip8` | CHIP-8/SUPER-CHIP/XO-CHIP interpreter (CPU, memory, display, RNG) |
+| `worms8` | WORMS-8 artillery game (extended VM, terrain, weapons, physics) |
 | `trace` | Execution trace generation with witness capture and input recording |
 | `verify` | Native trace verification (deterministic replay) |
 | `prover` | ZK proof generation and verification (STWO-based) |
