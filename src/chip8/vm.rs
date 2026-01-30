@@ -26,6 +26,8 @@ pub struct Chip8 {
     pub display: Display,
     keys: [bool; 16],
     rng: XorShift32,
+    /// Flag registers for SUPER-CHIP (Fx75/Fx85) - 16 bytes of persistent storage
+    flags: [u8; 16],
 }
 
 impl Chip8 {
@@ -47,6 +49,7 @@ impl Chip8 {
             display: Display::default(),
             keys: [false; 16],
             rng: XorShift32::new(0xC0FFEE_u32),
+            flags: [0; 16],
         }
     }
 
@@ -553,14 +556,18 @@ impl Chip8 {
                 }
             }
 
-            // Fx75: Save V0-Vx to flag registers (SUPER-CHIP) - not commonly used
+            // Fx75: Save V0-Vx to flag registers (SUPER-CHIP/XO-CHIP)
             _ if opcode & 0xF0FF == 0xF075 => {
-                // Ignore - flag registers not implemented
+                for idx in 0..=ins.x.min(15) {
+                    self.flags[idx as usize] = self.state.v[idx as usize];
+                }
             }
 
-            // Fx85: Load V0-Vx from flag registers (SUPER-CHIP) - not commonly used
+            // Fx85: Load V0-Vx from flag registers (SUPER-CHIP/XO-CHIP)
             _ if opcode & 0xF0FF == 0xF085 => {
-                // Ignore - flag registers not implemented
+                for idx in 0..=ins.x.min(15) {
+                    self.state.v[idx as usize] = self.flags[idx as usize];
+                }
             }
 
             _ => {

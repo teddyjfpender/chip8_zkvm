@@ -14,15 +14,35 @@ pub struct KeyEvent {
 }
 
 /// Recorded input session from interactive gameplay.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct InputRecording {
     /// Key events in chronological order.
     pub events: Vec<KeyEvent>,
+    /// Steps per timer tick (for 60Hz timer at given CPU speed).
+    /// Default: 12 (~700 Hz CPU / 60 Hz timer).
+    pub steps_per_timer_tick: u64,
+}
+
+impl Default for InputRecording {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl InputRecording {
     pub fn new() -> Self {
-        Self { events: Vec::new() }
+        Self {
+            events: Vec::new(),
+            steps_per_timer_tick: 12, // Default: 700 Hz / 60 Hz ≈ 12
+        }
+    }
+
+    /// Create with custom timer tick rate.
+    pub fn with_timer_rate(steps_per_second: u32) -> Self {
+        Self {
+            events: Vec::new(),
+            steps_per_timer_tick: (steps_per_second / 60).max(1) as u64,
+        }
     }
 
     /// Record a key press or release at a given step.
@@ -33,6 +53,11 @@ impl InputRecording {
     /// Get all key events that should be applied at this step.
     pub fn events_at_step(&self, step: u64) -> impl Iterator<Item = &KeyEvent> {
         self.events.iter().filter(move |e| e.step == step)
+    }
+
+    /// Check if timer should tick at this step.
+    pub fn should_tick_timer(&self, step: u64) -> bool {
+        step % self.steps_per_timer_tick == 0
     }
 }
 
@@ -92,8 +117,11 @@ impl Trace {
             let rng_state_before = vm.rng_state();
             let opcode = vm.mem.read_u16_be(state_before.pc);
 
+            // Timer ticks at 60Hz - use the recorded rate from interactive session
+            let timer_tick = inputs.should_tick_timer(step as u64);
+
             let mut witness = StepWitness::default();
-            let outcome = vm.step(false, Some(&mut witness))?;
+            let outcome = vm.step(timer_tick, Some(&mut witness))?;
 
             rows.push(TraceRow {
                 step: step as u64,

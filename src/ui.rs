@@ -59,6 +59,8 @@ pub struct PlayConfig {
     pub scale: Scale,
     /// RNG seed.
     pub seed: u32,
+    /// Enable debug output.
+    pub debug: bool,
 }
 
 impl Default for PlayConfig {
@@ -68,6 +70,7 @@ impl Default for PlayConfig {
             max_steps: 0,
             scale: Scale::X8,
             seed: 0xC0FFEE,
+            debug: false,
         }
     }
 }
@@ -94,7 +97,7 @@ pub fn play_game(vm: &mut Chip8, config: PlayConfig) -> Result<GameSession, Stri
     window.set_target_fps(60);
 
     let steps_per_frame = config.steps_per_second / 60;
-    let mut inputs = InputRecording::new();
+    let mut inputs = InputRecording::with_timer_rate(config.steps_per_second);
     let mut step: u64 = 0;
     let mut buffer = vec![COLOR_OFF; width * height];
     let mut prev_keys = [false; 16];
@@ -118,23 +121,74 @@ pub fn play_game(vm: &mut Chip8, config: PlayConfig) -> Result<GameSession, Stri
                 inputs.record(step, chip8_key, is_pressed);
                 vm.set_key(chip8_key, is_pressed);
                 prev_keys[chip8_key as usize] = is_pressed;
+                if config.debug {
+                    eprintln!(
+                        "[{:6}] KEY {:X} {} (PC={:04X})",
+                        step,
+                        chip8_key,
+                        if is_pressed { "DOWN" } else { "UP" },
+                        vm.state.pc
+                    );
+                }
             }
         }
 
         // Execute steps for this frame
+        // Timer ticks at 60Hz (once per frame), not per instruction
+        let mut timer_ticked = false;
+        let mut wait_for_key_count = 0u32;
         for _ in 0..steps_per_frame {
             if config.max_steps > 0 && step >= config.max_steps {
                 break;
             }
 
-            match vm.step(true, None) {
-                Ok(StepOutcome::Continue) => {}
+            // Only tick timer once per frame (60 Hz), not every instruction
+            let tick_timer = !timer_ticked;
+            timer_ticked = true;
+
+            // Debug: capture state before step
+            let pc_before = vm.state.pc;
+            let dt_before = vm.state.dt;
+            let opcode = vm.mem.read_u16_be(pc_before);
+
+            let result = vm.step(tick_timer, None);
+
+            // Debug: check if delay timer changed
+            if config.debug && dt_before != vm.state.dt && dt_before > 0 {
+                eprintln!(
+                    "[{:6}] DT: {} -> {} (tick={})",
+                    step, dt_before, vm.state.dt, tick_timer
+                );
+            }
+
+            match result {
+                Ok(StepOutcome::Continue) => {
+                    if config.debug {
+                        // Print every instruction for first 50 steps, then every 500th
+                        if step < 50 || step % 500 == 0 {
+                            eprintln!(
+                                "[{:6}] PC={:04X} OP={:04X} DT={:02X} ST={:02X} I={:04X}",
+                                step, pc_before, opcode, dt_before, vm.state.st, vm.state.i
+                            );
+                        }
+                    }
+                }
                 Ok(StepOutcome::WaitForKey) => {
+                    wait_for_key_count += 1;
+                    if config.debug && wait_for_key_count == 1 {
+                        eprintln!(
+                            "[{:6}] WAIT_FOR_KEY at PC={:04X} DT={:02X}",
+                            step, pc_before, dt_before
+                        );
+                    }
                     // VM is waiting for key, don't increment step counter
                     // but do process another frame to check for key presses
                     break;
                 }
                 Ok(StepOutcome::Halt) => {
+                    if config.debug {
+                        eprintln!("[{:6}] HALT at PC={:04X}", step, pc_before);
+                    }
                     // Game ended
                     return Ok(GameSession {
                         inputs,
@@ -145,6 +199,14 @@ pub fn play_game(vm: &mut Chip8, config: PlayConfig) -> Result<GameSession, Stri
                 Err(e) => return Err(format!("VM error at step {}: {}", step, e)),
             }
             step += 1;
+        }
+
+        // Debug: print frame summary
+        if config.debug && step % 1000 < steps_per_frame as u64 {
+            eprintln!(
+                "Frame: step={} DT={} ST={} PC={:04X} keys={:04X}",
+                step, vm.state.dt, vm.state.st, vm.state.pc, vm.key_mask()
+            );
         }
 
         // Render display to buffer

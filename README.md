@@ -24,6 +24,9 @@ cargo run --release -- run roms/demo.ch8 --steps 100 --verify
 # Generate a ZK proof of execution
 cargo run --release --features stwo -- run roms/demo.ch8 --steps 100 --prove
 
+# Play pong and prove it
+cargo run --features "ui,stwo" --release -- play roms/pong.ch8 --speed 500 --prove
+
 # Play a game interactively and prove it
 cargo run --release --features "ui,stwo" -- play roms/snake/snake.ch8 --prove
 

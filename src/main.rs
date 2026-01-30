@@ -25,6 +25,7 @@ OPTIONS:
   --prove        Generate ZK proof (requires --features stwo)
   --proof FILE   Write proof to FILE (default: proof.bin)
   --speed N      CPU speed in Hz for play mode (default: 700)
+  --debug        Enable debug output (play mode only)
 
 EXAMPLES:
   chip8-stwo-vm run roms/demo.ch8 --steps 100 --verify
@@ -93,6 +94,8 @@ fn main() {
     let mut proof_path = String::from("proof.bin");
     #[allow(unused_mut, unused_assignments)]
     let mut cpu_speed: u32 = 700;
+    #[allow(unused_mut, unused_assignments)]
+    let mut debug_mode = false;
 
     while let Some(flag) = args.next() {
         match flag.as_str() {
@@ -120,6 +123,9 @@ fn main() {
                 let v = args.next().expect("--speed requires a value");
                 cpu_speed = parse_u32(&v);
             }
+            "--debug" => {
+                debug_mode = true;
+            }
             _ => {
                 eprintln!("unknown flag: {flag}");
                 usage();
@@ -142,7 +148,7 @@ fn main() {
 
     match cmd.as_str() {
         "run" => run_command(&rom, cfg, steps, seed, do_verify, do_prove, &proof_path),
-        "play" => play_command(&rom, cfg, steps, seed, cpu_speed, do_verify, do_prove, &proof_path),
+        "play" => play_command(&rom, cfg, steps, seed, cpu_speed, debug_mode, do_verify, do_prove, &proof_path),
         _ => unreachable!(),
     }
 }
@@ -182,6 +188,7 @@ fn play_command(
     max_steps: usize,
     seed: u32,
     cpu_speed: u32,
+    debug: bool,
     do_verify: bool,
     do_prove: bool,
     proof_path: &str,
@@ -197,6 +204,7 @@ fn play_command(
             steps_per_second: cpu_speed,
             max_steps: max_steps as u64,
             seed,
+            debug,
             ..Default::default()
         };
 
