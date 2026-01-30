@@ -377,6 +377,7 @@ impl Chip8 {
                 let vx = self.state.v[x];
                 let vy = self.state.v[y];
                 let n = ins.n as usize;
+                let _planes = self.display.active_planes; // For debug
 
                 if n == 0 {
                     // SUPER-CHIP: 16x16 sprite

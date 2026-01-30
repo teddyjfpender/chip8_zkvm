@@ -95,10 +95,26 @@ Press ESC to end game and generate proof
 [   250] WAIT_FOR_KEY at PC=07E8 DT=00
 [   250] WAIT_FOR_KEY at PC=07E8 DT=00
 [   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
 [   250] KEY 6 DOWN (PC=07E8)
 [   305] KEY 6 UP (PC=07F6)
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
 [   307] WAIT_FOR_KEY at PC=07FA DT=00
 [   307] WAIT_FOR_KEY at PC=07FA DT=00
 [   307] WAIT_FOR_KEY at PC=07FA DT=00
@@ -150,52 +166,36 @@ Frame: step=1000 DT=0 ST=0 PC=064C keys=0000
 [  1110] DT: 1 -> 0 (tick=true)
 [  1132] DT: 1 -> 0 (tick=true)
 [  1187] DT: 1 -> 0 (tick=true)
-[  1209] KEY 6 DOWN (PC=0632)
-[  1341] DT: 1 -> 0 (tick=true)
+[  1253] DT: 1 -> 0 (tick=true)
+[  1275] DT: 1 -> 0 (tick=true)
+[  1330] DT: 1 -> 0 (tick=true)
+[  1341] KEY 9 DOWN (PC=0208)
+[  1352] DT: 1 -> 0 (tick=true)
 [  1396] DT: 1 -> 0 (tick=true)
-[  1440] DT: 1 -> 0 (tick=true)
-[  1500] PC=0228 OP=4D01 DT=00 ST=00 I=0D41
-[  1539] DT: 1 -> 0 (tick=true)
-[  1583] DT: 1 -> 0 (tick=true)
+[  1418] DT: 1 -> 0 (tick=true)
+[  1473] DT: 1 -> 0 (tick=true)
+[  1495] DT: 1 -> 0 (tick=true)
+[  1500] PC=0634 OP=E99E DT=00 ST=00 I=0DEC
+[  1550] DT: 1 -> 0 (tick=true)
+[  1616] DT: 1 -> 0 (tick=true)
+[  1638] KEY 9 UP (PC=0742)
 [  1638] DT: 1 -> 0 (tick=true)
-[  1682] DT: 1 -> 0 (tick=true)
-[  1737] DT: 1 -> 0 (tick=true)
+[  1693] DT: 1 -> 0 (tick=true)
+[  1715] DT: 1 -> 0 (tick=true)
+[  1759] DT: 1 -> 0 (tick=true)
 [  1781] DT: 1 -> 0 (tick=true)
-[  1836] KEY 6 UP (PC=02E2)
 [  1836] DT: 1 -> 0 (tick=true)
-[  1880] DT: 1 -> 0 (tick=true)
-[  1935] DT: 1 -> 0 (tick=true)
+[  1858] DT: 1 -> 0 (tick=true)
+[  1924] DT: 1 -> 0 (tick=true)
 [  1979] DT: 1 -> 0 (tick=true)
-[  2000] PC=033C OP=00EE DT=00 ST=00 I=0D41
-Frame: step=2001 DT=0 ST=0 PC=022C keys=0000
-[  2078] DT: 1 -> 0 (tick=true)
-[  2122] DT: 1 -> 0 (tick=true)
-[  2177] DT: 1 -> 0 (tick=true)
-[  2221] DT: 1 -> 0 (tick=true)
-[  2276] DT: 1 -> 0 (tick=true)
-[  2320] DT: 1 -> 0 (tick=true)
-[  2375] DT: 1 -> 0 (tick=true)
-[  2419] DT: 1 -> 0 (tick=true)
-[  2474] DT: 1 -> 0 (tick=true)
-[  2500] PC=02EC OP=133C DT=00 ST=00 I=0D41
-[  2518] DT: 1 -> 0 (tick=true)
-[  2540] KEY 6 DOWN (PC=022C)
-[  2617] KEY 6 UP (PC=0226)
-[  2617] DT: 1 -> 0 (tick=true)
-[  2661] DT: 1 -> 0 (tick=true)
-[  2716] DT: 1 -> 0 (tick=true)
-[  2760] DT: 1 -> 0 (tick=true)
-[  2815] DT: 1 -> 0 (tick=true)
-[  2859] DT: 1 -> 0 (tick=true)
-[  2914] DT: 1 -> 0 (tick=true)
-[  2958] DT: 1 -> 0 (tick=true)
-[  3000] PC=0202 OP=FF07 DT=00 ST=00 I=0D41
-Frame: step=3002 DT=0 ST=0 PC=0208 keys=0000
-[  3013] DT: 1 -> 0 (tick=true)
-[  3057] DT: 1 -> 0 (tick=true)
-[  3156] DT: 1 -> 0 (tick=true)
-[  3200] DT: 1 -> 0 (tick=true)
-[  3255] DT: 1 -> 0 (tick=true)
-[  3299] DT: 1 -> 0 (tick=true)
-[  3354] DT: 1 -> 0 (tick=true)
-[  3398] DT: 1 -> 0 (tick=true)
+[  2000] PC=0746 OP=8A45 DT=01 ST=00 I=0D29
+Frame: step=2001 DT=1 ST=0 PC=0748 keys=0000
+[  2001] DT: 1 -> 0 (tick=true)
+[  2056] DT: 1 -> 0 (tick=true)
+[  2067] DT: 1 -> 0 (tick=true)
+[  2111] KEY 6 DOWN (PC=0696)
+[  2177] KEY 6 UP (PC=06E4)
+[  2210] DT: 1 -> 0 (tick=true)
+[  2309] DT: 1 -> 0 (tick=true)
+[  2353] DT: 1 -> 0 (tick=true)
+[  2408] DT: 1 -> 0 (tick=true)
