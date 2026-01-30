@@ -162,20 +162,23 @@ impl Claim {
 /// Interaction claim for LogUp sums.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InteractionClaim {
-    /// Claimed sum for memory interactions (serialized QM31 as 4 i64s).
+    /// Claimed sum for memory production (serialized QM31 as 4 i64s).
     pub memory_sum: (i64, i64, i64, i64),
-    /// Claimed sum for display interactions (serialized QM31 as 4 i64s).
+    /// Claimed sum for display production (serialized QM31 as 4 i64s).
     pub display_sum: (i64, i64, i64, i64),
+    /// Claimed sum for CPU memory consumption (negative, serialized QM31 as 4 i64s).
+    pub cpu_sum: (i64, i64, i64, i64),
     /// Log sizes for interaction traces.
     pub log_sizes: Vec<u32>,
 }
 
 impl InteractionClaim {
     /// Create a new interaction claim from QM31 sums.
-    pub fn new(memory_sum: QM31, display_sum: QM31, log_sizes: Vec<u32>) -> Self {
+    pub fn new(memory_sum: QM31, display_sum: QM31, cpu_sum: QM31, log_sizes: Vec<u32>) -> Self {
         Self {
             memory_sum: qm31_to_tuple(memory_sum),
             display_sum: qm31_to_tuple(display_sum),
+            cpu_sum: qm31_to_tuple(cpu_sum),
             log_sizes,
         }
     }
@@ -185,6 +188,7 @@ impl InteractionClaim {
         use stwo::core::channel::Channel as ChannelTrait;
         channel.mix_felts(&[self.memory_sum_qm31()]);
         channel.mix_felts(&[self.display_sum_qm31()]);
+        channel.mix_felts(&[self.cpu_sum_qm31()]);
         for &ls in &self.log_sizes {
             channel.mix_u64(ls as u64);
         }
@@ -200,9 +204,15 @@ impl InteractionClaim {
         tuple_to_qm31(self.display_sum)
     }
 
+    /// Get CPU consumption sum as QM31 (negative).
+    pub fn cpu_sum_qm31(&self) -> QM31 {
+        tuple_to_qm31(self.cpu_sum)
+    }
+
     /// Get total sum (should be zero for valid proof).
+    /// Total = memory_production + display_production + cpu_consumption
     pub fn total_sum(&self) -> QM31 {
-        self.memory_sum_qm31() + self.display_sum_qm31()
+        self.memory_sum_qm31() + self.display_sum_qm31() + self.cpu_sum_qm31()
     }
 }
 
@@ -211,6 +221,7 @@ impl Default for InteractionClaim {
         Self {
             memory_sum: (0, 0, 0, 0),
             display_sum: (0, 0, 0, 0),
+            cpu_sum: (0, 0, 0, 0),
             log_sizes: vec![],
         }
     }

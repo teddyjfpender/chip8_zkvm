@@ -109,6 +109,7 @@ pub fn prove_execution(trace: &Trace, rom: &[u8]) -> Result<Chip8Proof, ProverEr
     let interaction_claim = InteractionClaim::new(
         interaction_result.memory_sum.into(),
         interaction_result.display_sum.into(),
+        interaction_result.cpu_sum.into(),
         interaction_result.log_sizes.clone(), // Actual column log sizes
     );
     interaction_claim.mix_into(channel);
@@ -281,6 +282,7 @@ fn prove_cpu_only_debug(trace: &Trace, rom: &[u8]) -> Result<(), ProverError> {
     let lookup_elements = LookupElements::draw(channel);
 
     let interaction_claim = InteractionClaim::new(
+        QM31::from_u32_unchecked(0, 0, 0, 0),
         QM31::from_u32_unchecked(0, 0, 0, 0),
         QM31::from_u32_unchecked(0, 0, 0, 0),
         vec![],
