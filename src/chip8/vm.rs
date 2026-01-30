@@ -380,15 +380,23 @@ impl Chip8 {
                 let _planes = self.display.active_planes; // For debug
 
                 if n == 0 {
-                    // SUPER-CHIP: 16x16 sprite
-                    let mut sprite = Vec::with_capacity(32);
-                    for row in 0..32 {
+                    // SUPER-CHIP/XO-CHIP: 16x16 sprite
+                    // In XO-CHIP with both planes active, read 64 bytes (32 per plane)
+                    let both_planes = self.cfg.xo_chip && self.display.active_planes == 3;
+                    let total_bytes = if both_planes { 64 } else { 32 };
+
+                    let mut sprite = Vec::with_capacity(total_bytes);
+                    for row in 0..total_bytes {
                         let addr = self.state.i.wrapping_add(row as u16);
                         let b = self.mem_read_u8(addr, witness.as_deref_mut());
                         sprite.push(b);
                     }
                     let mut toggled = Vec::new();
-                    let collision = self.display.draw_sprite_16x16(vx, vy, &sprite, &mut toggled);
+                    let collision = if both_planes {
+                        self.display.draw_sprite_16x16_xochip(vx, vy, &sprite, &mut toggled)
+                    } else {
+                        self.display.draw_sprite_16x16(vx, vy, &sprite, &mut toggled)
+                    };
                     if let Some(w) = witness.as_deref_mut() {
                         for (px, py) in toggled {
                             w.record_pixel(px, py);

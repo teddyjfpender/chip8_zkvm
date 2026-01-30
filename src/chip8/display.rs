@@ -93,39 +93,38 @@ impl Plane {
     }
 
     fn scroll_right(&mut self, n: usize, hires: bool) {
+        // Scroll right = image moves right, blank on left
+        // Bit layout: bit 0 = x=0 (leftmost), bit N = x=N
+        // Pixel at x goes to x+n, so bit i goes to bit i+n = LEFT shift
         let (w, h) = if hires { (WIDTH_HIRES, HEIGHT_HIRES) } else { (WIDTH_LORES, HEIGHT_LORES) };
         for y in 0..h {
             if w <= 64 {
-                // Lo-res: single word
-                self.rows[y][0] = (self.rows[y][0] >> n) | (self.rows[y][0] << (w - n));
-                self.rows[y][0] &= (1u64 << w) - 1;
-                // Clear the scrolled-in bits
-                self.rows[y][0] >>= n;
-                self.rows[y][0] <<= n;
-                self.rows[y][0] >>= n;
+                // For w=64, mask is all ones; for w<64, mask has w bits set
+                let mask = if w == 64 { u64::MAX } else { (1u64 << w) - 1 };
+                self.rows[y][0] = (self.rows[y][0] << n) & mask;
             } else {
-                // Hi-res: shift across two words
+                // Hi-res: bits flow from low word to high word
                 let low = self.rows[y][0];
                 let high = self.rows[y][1];
-                self.rows[y][0] = (low >> n) | (high << (64 - n));
-                self.rows[y][1] = high >> n;
+                self.rows[y][1] = (high << n) | (low >> (64 - n));
+                self.rows[y][0] = low << n;
             }
         }
     }
 
     fn scroll_left(&mut self, n: usize, hires: bool) {
+        // Scroll left = image moves left, blank on right
+        // Pixel at x goes to x-n, so bit i goes to bit i-n = RIGHT shift
         let (w, h) = if hires { (WIDTH_HIRES, HEIGHT_HIRES) } else { (WIDTH_LORES, HEIGHT_LORES) };
         for y in 0..h {
             if w <= 64 {
-                // Lo-res: single word
-                let mask = (1u64 << w) - 1;
-                self.rows[y][0] = (self.rows[y][0] << n) & mask;
+                self.rows[y][0] >>= n;
             } else {
-                // Hi-res: shift across two words
+                // Hi-res: bits flow from high word to low word
                 let low = self.rows[y][0];
                 let high = self.rows[y][1];
-                self.rows[y][1] = (high << n) | (low >> (64 - n));
-                self.rows[y][0] = low << n;
+                self.rows[y][0] = (low >> n) | (high << (64 - n));
+                self.rows[y][1] = high >> n;
             }
         }
     }
@@ -370,9 +369,84 @@ impl Display {
         collision
     }
 
-    /// Draw sprite for XO-CHIP with separate plane data.
-    /// sprite0 is for plane 0, sprite1 is for plane 1.
-    /// Each sprite is n bytes for standard, or interleaved for multi-plane.
+    /// Draw a 16x16 sprite for XO-CHIP with both planes active.
+    /// Split format: bytes 0-31 = plane 0, bytes 32-63 = plane 1.
+    pub fn draw_sprite_16x16_xochip(
+        &mut self,
+        x: u8,
+        y: u8,
+        sprite: &[u8],
+        toggled: &mut Vec<(u8, u8)>,
+    ) -> bool {
+        let mut collision = false;
+        let (w, h) = self.dimensions();
+
+        // Plane 0: bytes 0-31 (16 rows × 2 bytes)
+        for row in 0..16 {
+            let idx = row * 2;
+            if idx + 1 >= 32 || idx + 1 >= sprite.len() {
+                break;
+            }
+            let yy = (y as usize + row) % h;
+            let byte_hi = sprite[idx];
+            let byte_lo = sprite[idx + 1];
+
+            for bit in 0..8 {
+                let mask = 0x80u8 >> bit;
+                if (byte_hi & mask) != 0 {
+                    let xx = (x as usize + bit) % w;
+                    if self.plane0.xor_pixel(xx, yy, self.hires) {
+                        collision = true;
+                    }
+                    toggled.push((xx as u8, yy as u8));
+                }
+            }
+            for bit in 0..8 {
+                let mask = 0x80u8 >> bit;
+                if (byte_lo & mask) != 0 {
+                    let xx = (x as usize + 8 + bit) % w;
+                    if self.plane0.xor_pixel(xx, yy, self.hires) {
+                        collision = true;
+                    }
+                    toggled.push((xx as u8, yy as u8));
+                }
+            }
+        }
+
+        // Plane 1: bytes 32-63 (16 rows × 2 bytes)
+        for row in 0..16 {
+            let idx = 32 + row * 2;
+            if idx + 1 >= sprite.len() {
+                break;
+            }
+            let yy = (y as usize + row) % h;
+            let byte_hi = sprite[idx];
+            let byte_lo = sprite[idx + 1];
+
+            for bit in 0..8 {
+                let mask = 0x80u8 >> bit;
+                if (byte_hi & mask) != 0 {
+                    let xx = (x as usize + bit) % w;
+                    if self.plane1.xor_pixel(xx, yy, self.hires) {
+                        collision = true;
+                    }
+                }
+            }
+            for bit in 0..8 {
+                let mask = 0x80u8 >> bit;
+                if (byte_lo & mask) != 0 {
+                    let xx = (x as usize + 8 + bit) % w;
+                    if self.plane1.xor_pixel(xx, yy, self.hires) {
+                        collision = true;
+                    }
+                }
+            }
+        }
+        collision
+    }
+
+    /// Draw sprite for XO-CHIP with both planes active.
+    /// Split format: first N bytes = plane 0, next N bytes = plane 1.
     pub fn draw_sprite_xochip(
         &mut self,
         x: u8,
@@ -383,41 +457,41 @@ impl Display {
     ) -> bool {
         let mut collision = false;
         let (w, h) = self.dimensions();
+        let bytes_per_plane = height;
 
-        // XO-CHIP: if both planes active, sprite data is interleaved
-        // First half for plane 0, second half for plane 1
-        let both_planes = self.active_planes == 3;
-        let bytes_per_plane = if both_planes { sprite.len() / 2 } else { sprite.len() };
-
-        for row_idx in 0..height.min(bytes_per_plane) {
+        // Plane 0: bytes 0 to height-1
+        for row_idx in 0..height {
+            if row_idx >= sprite.len() {
+                break;
+            }
             let yy = (y as usize + row_idx) % h;
-
-            // Plane 0 data
-            if self.active_planes & 1 != 0 {
-                let byte = sprite[row_idx];
-                for bit in 0..8 {
-                    let mask = 0x80u8 >> bit;
-                    if (byte & mask) != 0 {
-                        let xx = (x as usize + bit) % w;
-                        if self.plane0.xor_pixel(xx, yy, self.hires) {
-                            collision = true;
-                        }
-                        toggled.push((xx as u8, yy as u8));
+            let byte = sprite[row_idx];
+            for bit in 0..8 {
+                let mask = 0x80u8 >> bit;
+                if (byte & mask) != 0 {
+                    let xx = (x as usize + bit) % w;
+                    if self.plane0.xor_pixel(xx, yy, self.hires) {
+                        collision = true;
                     }
+                    toggled.push((xx as u8, yy as u8));
                 }
             }
+        }
 
-            // Plane 1 data (second half of sprite)
-            if self.active_planes & 2 != 0 && both_planes {
-                let byte = sprite[bytes_per_plane + row_idx];
-                for bit in 0..8 {
-                    let mask = 0x80u8 >> bit;
-                    if (byte & mask) != 0 {
-                        let xx = (x as usize + bit) % w;
-                        if self.plane1.xor_pixel(xx, yy, self.hires) {
-                            collision = true;
-                        }
-                        // Don't add to toggled twice for same pixel
+        // Plane 1: bytes height to 2*height-1
+        for row_idx in 0..height {
+            let idx = bytes_per_plane + row_idx;
+            if idx >= sprite.len() {
+                break;
+            }
+            let yy = (y as usize + row_idx) % h;
+            let byte = sprite[idx];
+            for bit in 0..8 {
+                let mask = 0x80u8 >> bit;
+                if (byte & mask) != 0 {
+                    let xx = (x as usize + bit) % w;
+                    if self.plane1.xor_pixel(xx, yy, self.hires) {
+                        collision = true;
                     }
                 }
             }

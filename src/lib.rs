@@ -49,3 +49,6 @@ pub mod prover;
 
 #[cfg(feature = "ui")]
 pub mod ui;
+
+#[cfg(test)]
+mod tests;

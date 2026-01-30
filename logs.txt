@@ -1,4 +1,4 @@
-theodorepender@Theodores-MacBook-Pro chip8_stwo_vm % cargo run --release --features "ui,stwo" -- play roms/t8nks/t8nks.ch8 --xochip --debug 2>&1 | head -200
+theodorepender@Theodores-MacBook-Pro chip8_stwo_vm %  cargo run --release --features "ui,stwo" -- play roms/t8nks/t8nks.ch8 --xochip --debug
     Finished `release` profile [optimized] target(s) in 0.04s
      Running `target/release/chip8-stwo-vm play roms/t8nks/t8nks.ch8 --xochip --debug`
 Starting interactive game...
@@ -113,89 +113,176 @@ Press ESC to end game and generate proof
 [   250] WAIT_FOR_KEY at PC=07E8 DT=00
 [   250] WAIT_FOR_KEY at PC=07E8 DT=00
 [   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
+[   250] WAIT_FOR_KEY at PC=07E8 DT=00
 [   250] KEY 6 DOWN (PC=07E8)
-[   305] KEY 6 UP (PC=07F6)
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] WAIT_FOR_KEY at PC=07FA DT=00
-[   307] KEY 6 DOWN (PC=07FA)
-[   362] KEY 6 UP (PC=0912)
+[   294] KEY 6 UP (PC=084E)
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] WAIT_FOR_KEY at PC=07EC DT=00
+[   301] KEY 6 DOWN (PC=07EC)
+[   367] KEY 6 UP (PC=08E2)
 [   500] PC=08E4 OP=D010 DT=00 ST=00 I=1EA9
-[   626] DT: 1 -> 0 (tick=true)
-[   681] DT: 1 -> 0 (tick=true)
-[   703] DT: 1 -> 0 (tick=true)
-[   747] DT: 1 -> 0 (tick=true)
-[   769] DT: 1 -> 0 (tick=true)
-[   824] DT: 1 -> 0 (tick=true)
-[   846] DT: 1 -> 0 (tick=true)
-[   912] DT: 1 -> 0 (tick=true)
-[   967] DT: 1 -> 0 (tick=true)
-[   989] DT: 1 -> 0 (tick=true)
-Frame: step=1000 DT=0 ST=0 PC=064C keys=0000
+[   631] DT: 1 -> 0 (tick=true)
+[   675] DT: 1 -> 0 (tick=true)
+[   697] DT: 1 -> 0 (tick=true)
+[   752] DT: 1 -> 0 (tick=true)
+[   774] DT: 1 -> 0 (tick=true)
+[   840] DT: 1 -> 0 (tick=true)
+[   895] DT: 1 -> 0 (tick=true)
+[   917] DT: 1 -> 0 (tick=true)
+[   972] DT: 1 -> 0 (tick=true)
+[   983] DT: 1 -> 0 (tick=true)
 [  1000] PC=064C OP=E99E DT=00 ST=00 I=0DEC
-[  1044] DT: 1 -> 0 (tick=true)
-[  1055] DT: 1 -> 0 (tick=true)
-[  1110] DT: 1 -> 0 (tick=true)
-[  1132] DT: 1 -> 0 (tick=true)
-[  1187] DT: 1 -> 0 (tick=true)
-[  1253] DT: 1 -> 0 (tick=true)
-[  1275] DT: 1 -> 0 (tick=true)
-[  1330] DT: 1 -> 0 (tick=true)
-[  1341] KEY 9 DOWN (PC=0208)
-[  1352] DT: 1 -> 0 (tick=true)
-[  1396] DT: 1 -> 0 (tick=true)
-[  1418] DT: 1 -> 0 (tick=true)
-[  1473] DT: 1 -> 0 (tick=true)
-[  1495] DT: 1 -> 0 (tick=true)
-[  1500] PC=0634 OP=E99E DT=00 ST=00 I=0DEC
-[  1550] DT: 1 -> 0 (tick=true)
-[  1616] DT: 1 -> 0 (tick=true)
-[  1638] KEY 9 UP (PC=0742)
-[  1638] DT: 1 -> 0 (tick=true)
-[  1693] DT: 1 -> 0 (tick=true)
-[  1715] DT: 1 -> 0 (tick=true)
-[  1759] DT: 1 -> 0 (tick=true)
-[  1781] DT: 1 -> 0 (tick=true)
-[  1836] DT: 1 -> 0 (tick=true)
-[  1858] DT: 1 -> 0 (tick=true)
-[  1924] DT: 1 -> 0 (tick=true)
-[  1979] DT: 1 -> 0 (tick=true)
-[  2000] PC=0746 OP=8A45 DT=01 ST=00 I=0D29
-Frame: step=2001 DT=1 ST=0 PC=0748 keys=0000
-[  2001] DT: 1 -> 0 (tick=true)
-[  2056] DT: 1 -> 0 (tick=true)
-[  2067] DT: 1 -> 0 (tick=true)
-[  2111] KEY 6 DOWN (PC=0696)
-[  2177] KEY 6 UP (PC=06E4)
-[  2210] DT: 1 -> 0 (tick=true)
-[  2309] DT: 1 -> 0 (tick=true)
-[  2353] DT: 1 -> 0 (tick=true)
-[  2408] DT: 1 -> 0 (tick=true)
+Frame: step=1005 DT=0 ST=0 PC=0662 keys=0000
+[  1038] DT: 1 -> 0 (tick=true)
+[  1060] DT: 1 -> 0 (tick=true)
+[  1104] KEY 9 DOWN (PC=0204)
+[  1115] DT: 1 -> 0 (tick=true)
+[  1181] DT: 1 -> 0 (tick=true)
+[  1203] DT: 1 -> 0 (tick=true)
+[  1258] DT: 1 -> 0 (tick=true)
+[  1280] DT: 1 -> 0 (tick=true)
+[  1335] DT: 1 -> 0 (tick=true)
+[  1346] DT: 1 -> 0 (tick=true)
+[  1401] DT: 1 -> 0 (tick=true)
+[  1423] DT: 1 -> 0 (tick=true)
+[  1467] KEY 9 UP (PC=0250)
+[  1478] DT: 1 -> 0 (tick=true)
+[  1500] DT: 1 -> 0 (tick=true)
+[  1500] PC=074C OP=D9A5 DT=01 ST=00 I=0DEC
+[  1544] DT: 1 -> 0 (tick=true)
+[  1566] DT: 1 -> 0 (tick=true)
+[  1621] DT: 1 -> 0 (tick=true)
+[  1643] DT: 1 -> 0 (tick=true)
+[  1709] DT: 1 -> 0 (tick=true)
+[  1742] KEY 6 DOWN (PC=066E)
+[  1808] KEY 6 UP (PC=06D0)
+[  1852] DT: 1 -> 0 (tick=true)
+[  1896] DT: 1 -> 0 (tick=true)
+[  1951] DT: 1 -> 0 (tick=true)
+[  1995] DT: 1 -> 0 (tick=true)
+[  2000] PC=02DE OP=6C00 DT=00 ST=00 I=0D41
+Frame: step=2006 DT=0 ST=0 PC=02EA keys=0000
+[  2050] DT: 1 -> 0 (tick=true)
+[  2094] DT: 1 -> 0 (tick=true)
+[  2149] DT: 1 -> 0 (tick=true)
+[  2193] DT: 1 -> 0 (tick=true)
+[  2248] DT: 1 -> 0 (tick=true)
+[  2292] DT: 1 -> 0 (tick=true)
+[  2391] DT: 1 -> 0 (tick=true)
+[  2435] DT: 1 -> 0 (tick=true)
+[  2490] DT: 1 -> 0 (tick=true)
+[  2500] PC=022A OP=22DE DT=00 ST=00 I=0D41
+[  2534] DT: 1 -> 0 (tick=true)
+[  2589] DT: 1 -> 0 (tick=true)
+[  2633] DT: 1 -> 0 (tick=true)
+[  2688] DT: 1 -> 0 (tick=true)
+[  2732] DT: 1 -> 0 (tick=true)
+[  2787] DT: 1 -> 0 (tick=true)
+[  2831] DT: 1 -> 0 (tick=true)
+[  2930] DT: 1 -> 0 (tick=true)
+[  2974] DT: 1 -> 0 (tick=true)
+[  3000] PC=022C OP=4D01 DT=00 ST=00 I=0D41
+Frame: step=3007 DT=0 ST=0 PC=02E8 keys=0000
+[  3029] DT: 1 -> 0 (tick=true)
+^[[  3073] DT: 1 -> 0 (tick=true)
+[  3128] DT: 1 -> 0 (tick=true)
+[  3172] DT: 1 -> 0 (tick=true)
+[  3227] DT: 1 -> 0 (tick=true)
+[  3271] DT: 1 -> 0 (tick=true)
+[  3326] DT: 1 -> 0 (tick=true)
+[  3370] DT: 1 -> 0 (tick=true)
+[  3469] DT: 1 -> 0 (tick=true)
+[  3500] PC=033C OP=00EE DT=00 ST=00 I=0D41
+[  3513] DT: 1 -> 0 (tick=true)
+[  3568] DT: 1 -> 0 (tick=true)
+[  3612] DT: 1 -> 0 (tick=true)
+[  3667] DT: 1 -> 0 (tick=true)
+[  3711] DT: 1 -> 0 (tick=true)
+[  3766] DT: 1 -> 0 (tick=true)
+[  3810] DT: 1 -> 0 (tick=true)
+[  3865] DT: 1 -> 0 (tick=true)
+[  3909] DT: 1 -> 0 (tick=true)
+[  4000] PC=0204 OP=3F00 DT=00 ST=00 I=0D41
+Frame: step=4008 DT=1 ST=0 PC=0226 keys=0000
+[  4008] DT: 1 -> 0 (tick=true)
+[  4052] DT: 1 -> 0 (tick=true)
+
+Game session ended after 4074 steps
+Recorded 8 key events
+Replayed 4074 steps for trace
+Final PC: 0x02E8
+Final registers: [0, 70, 35, 0, 1, 2, 6, 42, 22, 0, 18, 0, 10, 1, 0, 0]
