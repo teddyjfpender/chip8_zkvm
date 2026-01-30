@@ -262,22 +262,32 @@ impl Chip8 {
             }
 
             // 5xy2: Save Vx-Vy to memory (XO-CHIP)
+            // When x <= y: ascending order (Vx at I+0, Vx+1 at I+1, ..., Vy at I+(y-x))
+            // When x > y: descending order (Vx at I+0, Vx-1 at I+1, ..., Vy at I+(x-y))
             _ if opcode & 0xF00F == 0x5002 && self.cfg.xo_chip => {
-                let start = x.min(y);
-                let end = x.max(y);
-                for idx in start..=end {
-                    let offset = (idx - start) as u16;
-                    self.mem_write_u8(self.state.i.wrapping_add(offset), self.state.v[idx], witness.as_deref_mut());
+                if x <= y {
+                    for (offset, reg) in (x..=y).enumerate() {
+                        self.mem_write_u8(self.state.i.wrapping_add(offset as u16), self.state.v[reg], witness.as_deref_mut());
+                    }
+                } else {
+                    for (offset, reg) in (y..=x).rev().enumerate() {
+                        self.mem_write_u8(self.state.i.wrapping_add(offset as u16), self.state.v[reg], witness.as_deref_mut());
+                    }
                 }
             }
 
             // 5xy3: Load Vx-Vy from memory (XO-CHIP)
+            // When x <= y: ascending order (Vx from I+0, Vx+1 from I+1, ..., Vy from I+(y-x))
+            // When x > y: descending order (Vx from I+0, Vx-1 from I+1, ..., Vy from I+(x-y))
             _ if opcode & 0xF00F == 0x5003 && self.cfg.xo_chip => {
-                let start = x.min(y);
-                let end = x.max(y);
-                for idx in start..=end {
-                    let offset = (idx - start) as u16;
-                    self.state.v[idx] = self.mem_read_u8(self.state.i.wrapping_add(offset), witness.as_deref_mut());
+                if x <= y {
+                    for (offset, reg) in (x..=y).enumerate() {
+                        self.state.v[reg] = self.mem_read_u8(self.state.i.wrapping_add(offset as u16), witness.as_deref_mut());
+                    }
+                } else {
+                    for (offset, reg) in (y..=x).rev().enumerate() {
+                        self.state.v[reg] = self.mem_read_u8(self.state.i.wrapping_add(offset as u16), witness.as_deref_mut());
+                    }
                 }
             }
 

@@ -101,6 +101,7 @@ pub fn play_game(vm: &mut Chip8, config: PlayConfig) -> Result<GameSession, Stri
     let mut step: u64 = 0;
     let mut buffer = vec![COLOR_OFF; width * height];
     let mut prev_keys = [false; 16];
+    let mut detailed_log_until: u64 = 0; // Log all instructions until this step
 
     // Set initial RNG state
     vm.set_rng_state(config.seed);
@@ -168,17 +169,32 @@ pub fn play_game(vm: &mut Chip8, config: PlayConfig) -> Result<GameSession, Stri
                         // Also print all DRW instructions (Dxyn)
                         let is_draw = (opcode & 0xF000) == 0xD000;
                         let is_plane = (opcode & 0xF0FF) == 0xF001;
-                        if step < 50 || step % 500 == 0 || is_draw || is_plane {
+                        let is_detailed = step < detailed_log_until;
+
+                        // If we just drew a 1-pixel projectile (Dxy1), log next 100 instructions
+                        if is_draw && (opcode & 0x000F) == 1 {
+                            detailed_log_until = step + 100;
+                            eprintln!("[{:6}] >>> PROJECTILE DRAW - enabling detailed log for next 100 steps", step);
+                        }
+
+                        if step < 50 || step % 500 == 0 || is_draw || is_plane || is_detailed {
+                            let extra = if is_draw {
+                                format!(" planes={} VF={}", vm.display.active_planes, vm.state.v[0xF])
+                            } else if is_plane {
+                                format!(" -> plane {}", (opcode >> 8) & 0x0F)
+                            } else if is_detailed {
+                                // Show key registers during detailed logging
+                                format!(" V0-VF=[{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X}]",
+                                    vm.state.v[0], vm.state.v[1], vm.state.v[2], vm.state.v[3],
+                                    vm.state.v[4], vm.state.v[5], vm.state.v[6], vm.state.v[7],
+                                    vm.state.v[8], vm.state.v[9], vm.state.v[10], vm.state.v[11],
+                                    vm.state.v[12], vm.state.v[13], vm.state.v[14], vm.state.v[15])
+                            } else {
+                                String::new()
+                            };
                             eprintln!(
                                 "[{:6}] PC={:04X} OP={:04X} DT={:02X} ST={:02X} I={:04X}{}",
-                                step, pc_before, opcode, dt_before, vm.state.st, vm.state.i,
-                                if is_draw {
-                                    format!(" planes={} VF={}", vm.display.active_planes, vm.state.v[0xF])
-                                } else if is_plane {
-                                    format!(" -> plane {}", (opcode >> 8) & 0x0F)
-                                } else {
-                                    String::new()
-                                }
+                                step, pc_before, opcode, dt_before, vm.state.st, vm.state.i, extra
                             );
                         }
                     }
