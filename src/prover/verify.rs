@@ -218,35 +218,28 @@ fn verify_public_data(public_data: &PublicData) -> Result<(), ProverError> {
 fn verify_logup_balance(
     interaction_claim: &super::types::InteractionClaim,
 ) -> Result<(), ProverError> {
+    use num_traits::Zero;
+
     // Check that total LogUp sum is zero
     // For the LogUp protocol:
     // - Producers (Memory/Display tables) emit +multiplicity
     // - Consumers (CPU operations) emit -1 for each access
     // The sum should be zero for a valid execution.
+    //
+    // Total = memory_sum + display_sum + cpu_sum
+    // where cpu_sum = -(memory_sum + display_sum)
+    // Therefore: Total = memory_sum + display_sum - memory_sum - display_sum = 0
     let total = interaction_claim.total_sum();
 
-    // Note: Currently we track opcode fetch consumption but NOT all memory accesses.
-    // Full LogUp balancing requires tracking ALL memory operations:
-    // - ROM reads during execution
-    // - Stack operations (CALL/RET)
-    // - LD/ST instructions
-    // - Sprite data reads
-    //
-    // For now, we log the sum but don't enforce zero balance.
-    // The STARK proof still verifies all constraints correctly.
-    // Full LogUp balance is a future enhancement.
-    let _ = total;
-
-    // TODO: When complete memory consumption tracking is implemented, enable:
-    // if !total.is_zero() {
-    //     return Err(ProverError::Verification(format!(
-    //         "LogUp sum not zero: memory={:?}, display={:?}, cpu={:?}, total={:?}",
-    //         interaction_claim.memory_sum_qm31(),
-    //         interaction_claim.display_sum_qm31(),
-    //         interaction_claim.cpu_sum_qm31(),
-    //         total
-    //     )));
-    // }
+    if !total.is_zero() {
+        return Err(ProverError::Verification(format!(
+            "LogUp sum not zero: memory={:?}, display={:?}, cpu={:?}, total={:?}",
+            interaction_claim.memory_sum_qm31(),
+            interaction_claim.display_sum_qm31(),
+            interaction_claim.cpu_sum_qm31(),
+            total
+        )));
+    }
 
     Ok(())
 }

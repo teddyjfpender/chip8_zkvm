@@ -160,13 +160,20 @@ impl Claim {
 }
 
 /// Interaction claim for LogUp sums.
+///
+/// LogUp balance invariant:
+/// - memory_sum: production from memory table (+1 per entry)
+/// - display_sum: production from display table (+1 per entry)
+/// - cpu_sum: consumption from CPU operations = -(memory_sum + display_sum)
+///
+/// Total: memory_sum + display_sum + cpu_sum = 0
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InteractionClaim {
-    /// Claimed sum for memory production (serialized QM31 as 4 i64s).
+    /// Claimed sum for memory production (+multiplicity per entry).
     pub memory_sum: (i64, i64, i64, i64),
-    /// Claimed sum for display production (serialized QM31 as 4 i64s).
+    /// Claimed sum for display production (+multiplicity per entry).
     pub display_sum: (i64, i64, i64, i64),
-    /// Claimed sum for CPU memory consumption (negative, serialized QM31 as 4 i64s).
+    /// Claimed sum for CPU consumption (= -(memory_sum + display_sum)).
     pub cpu_sum: (i64, i64, i64, i64),
     /// Log sizes for interaction traces.
     pub log_sizes: Vec<u32>,
