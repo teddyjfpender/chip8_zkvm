@@ -162,12 +162,28 @@ fn run_command(
     do_prove: bool,
     proof_path: &str,
 ) {
+    use std::time::Instant;
+
     let mut vm = Chip8::with_seed(cfg, seed);
     vm.load_rom(rom);
 
+    let start = Instant::now();
     let trace = Trace::generate(&mut vm, steps, seed).expect("trace generation failed");
+    let exec_time = start.elapsed();
 
-    println!("Executed {} steps", trace.rows.len());
+    // Calculate execution/trace generation speed
+    let num_steps = trace.rows.len() as f64;
+    let exec_secs = exec_time.as_secs_f64();
+    let exec_freq_hz = if exec_secs > 0.0 { num_steps / exec_secs } else { 0.0 };
+    let exec_freq_str = if exec_freq_hz >= 1_000_000.0 {
+        format!("{:.2} MHz", exec_freq_hz / 1_000_000.0)
+    } else if exec_freq_hz >= 1_000.0 {
+        format!("{:.2} kHz", exec_freq_hz / 1_000.0)
+    } else {
+        format!("{:.2} Hz", exec_freq_hz)
+    };
+
+    println!("Executed {} steps in {:.2}s ({} trace generation)", trace.rows.len(), exec_secs, exec_freq_str);
     println!("Final PC: 0x{:04X}", trace.final_state.pc);
     println!("Final registers: {:?}", trace.final_state.v);
 
@@ -214,6 +230,8 @@ fn play_command(
 
         let session = play_game(&mut vm, play_config).expect("game session failed");
 
+        use std::time::Instant;
+
         println!();
         println!("Game session ended after {} steps", session.steps);
         println!("Recorded {} key events", session.inputs.events.len());
@@ -222,6 +240,7 @@ fn play_command(
         let mut replay_vm = Chip8::with_seed(cfg, seed);
         replay_vm.load_rom(rom);
 
+        let replay_start = Instant::now();
         let trace = Trace::generate_with_inputs(
             &mut replay_vm,
             session.steps as usize,
@@ -229,8 +248,22 @@ fn play_command(
             &session.inputs,
         )
         .expect("trace generation failed");
+        let replay_time = replay_start.elapsed();
 
-        println!("Replayed {} steps for trace", trace.rows.len());
+        // Calculate replay/trace generation speed
+        let num_steps = trace.rows.len() as f64;
+        let replay_secs = replay_time.as_secs_f64();
+        let replay_freq_hz = if replay_secs > 0.0 { num_steps / replay_secs } else { 0.0 };
+        let replay_freq_str = if replay_freq_hz >= 1_000_000.0 {
+            format!("{:.2} MHz", replay_freq_hz / 1_000_000.0)
+        } else if replay_freq_hz >= 1_000.0 {
+            format!("{:.2} kHz", replay_freq_hz / 1_000.0)
+        } else {
+            format!("{:.2} Hz", replay_freq_hz)
+        };
+
+        println!("Replayed {} steps for trace in {:.2}s ({} trace generation)",
+                 trace.rows.len(), replay_secs, replay_freq_str);
         println!("Final PC: 0x{:04X}", trace.final_state.pc);
         println!("Final registers: {:?}", trace.final_state.v);
 
