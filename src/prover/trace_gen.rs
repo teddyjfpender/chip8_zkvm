@@ -123,6 +123,8 @@ pub fn generate_traces(trace: &Trace, rom: &[u8]) -> Result<(RawTraces, PublicDa
             if is_new_addr { M31::from(0) } else { u32_to_m31(prev_clk as u32) };
         memory_cols[columns::memory::PREV_VALUE][i] =
             if is_new_addr { M31::from(0) } else { u8_to_m31(prev_value) };
+        // IS_FIRST_ACCESS: 1 if this is the first access to this address
+        memory_cols[columns::memory::IS_FIRST_ACCESS][i] = bool_to_m31(is_new_addr);
 
         prev_addr = Some((access.addr_space, access.addr));
         prev_clk = access.clk;

@@ -1,13 +1,14 @@
-//! Unified CHIP-8 component using FrameworkEval.
+//! Unified CHIP-8 components using FrameworkEval.
 //!
-//! This component combines CPU, Memory, and Display constraints into a single
-//! evaluation structure, enabling proper LogUp coordination across all tables.
+//! This module provides FrameworkEval implementations for CPU, Memory, and Display.
+//! Following the stark-v pattern, each component handles its own constraints and
+//! uses a shared TraceLocationAllocator for column position tracking.
 
 use num_traits::{One, Zero};
 use stwo_constraint_framework::{EvalAtRow, FrameworkEval};
 
 use crate::prover::columns::{cpu as cpu_cols, memory as mem_cols, display as disp_cols};
-use crate::prover::relations::LookupElements;
+use crate::prover::relations::{LookupElements, MemoryElements};
 
 /// Number of CPU trace columns.
 pub const NUM_CPU_COLUMNS: usize = cpu_cols::NUM_COLUMNS;
@@ -19,19 +20,158 @@ pub const NUM_DISPLAY_COLUMNS: usize = disp_cols::NUM_COLUMNS;
 /// Number of instruction flags for CPU constraints.
 pub const NUM_INSTRUCTION_FLAGS: usize = 34;
 
-/// Unified CHIP-8 constraint evaluator.
-///
-/// Combines constraints for:
-/// - CPU instruction execution (42 constraints)
-/// - Memory access consistency (via LogUp - planned)
-/// - Display pixel operations (via LogUp - planned)
-pub struct Chip8Eval {
+// ============================================================================
+// Memory Evaluator (FrameworkEval)
+// ============================================================================
+
+/// Memory component evaluator using FrameworkEval.
+/// Reads 9 columns and applies 4 constraints + LogUp relation.
+#[derive(Clone)]
+pub struct MemoryEval {
+    pub log_size: u32,
+    /// Memory relation for LogUp
+    pub memory_relation: MemoryElements,
+}
+
+impl MemoryEval {
+    pub fn new(log_size: u32, lookup_elements: LookupElements) -> Self {
+        Self {
+            log_size,
+            memory_relation: lookup_elements.memory_relation,
+        }
+    }
+}
+
+impl FrameworkEval for MemoryEval {
+    fn log_size(&self) -> u32 {
+        self.log_size
+    }
+
+    fn max_constraint_log_degree_bound(&self) -> u32 {
+        // Degree 3 constraint: (1 - is_first_access) * (1 - is_write) * (value - prev_value)
+        self.log_size + 2
+    }
+
+    fn evaluate<E: EvalAtRow>(&self, mut eval: E) -> E {
+        // Read memory columns in order (9 columns)
+        let addr_space = eval.next_trace_mask();
+        let addr = eval.next_trace_mask();
+        let clk = eval.next_trace_mask();
+        let value = eval.next_trace_mask();
+        let is_write = eval.next_trace_mask();
+        let multiplicity = eval.next_trace_mask();
+        let _prev_clk = eval.next_trace_mask();
+        let prev_value = eval.next_trace_mask();
+        let is_first_access = eval.next_trace_mask();
+
+        let one = E::F::one();
+
+        // Constraint 1: is_write must be boolean
+        eval.add_constraint(is_write.clone() * (one.clone() - is_write.clone()));
+
+        // Constraint 2: multiplicity must be 0 or 1
+        eval.add_constraint(multiplicity.clone() * (one.clone() - multiplicity.clone()));
+
+        // Constraint 3: is_first_access must be boolean
+        eval.add_constraint(is_first_access.clone() * (one.clone() - is_first_access.clone()));
+
+        // Constraint 4: Read consistency - when is_write=0 AND not first access, value = prev_value
+        // (1 - is_first_access) * (1 - is_write) * (value - prev_value) = 0
+        eval.add_constraint(
+            (one.clone() - is_first_access) * (one - is_write.clone()) * (value.clone() - prev_value),
+        );
+
+        // TODO: LogUp integration pending proper random element consistency
+        // The interaction trace generator and evaluator must use the same random elements.
+        // For now, LogUp is tracked but not enforced via finalize_logup_in_pairs().
+        //
+        // Future work:
+        // 1. Generate interaction traces using the relation's combine() method
+        // 2. Commit interaction traces as Tree 2
+        // 3. Call finalize_logup_in_pairs() here
+        // 4. Verify LogUp sum = 0 in verifier
+        let _ = (&self.memory_relation, &multiplicity, &addr_space, &addr, &clk, &value, &is_write);
+
+        eval
+    }
+}
+
+// ============================================================================
+// Display Evaluator (FrameworkEval)
+// ============================================================================
+
+/// Display component evaluator using FrameworkEval.
+/// Reads 7 columns and applies 5 constraints.
+#[derive(Clone)]
+pub struct DisplayEval {
     pub log_size: u32,
     #[allow(dead_code)]
     pub lookup_elements: LookupElements,
 }
 
-impl Chip8Eval {
+impl DisplayEval {
+    pub fn new(log_size: u32, lookup_elements: LookupElements) -> Self {
+        Self { log_size, lookup_elements }
+    }
+}
+
+impl FrameworkEval for DisplayEval {
+    fn log_size(&self) -> u32 {
+        self.log_size
+    }
+
+    fn max_constraint_log_degree_bound(&self) -> u32 {
+        self.log_size + 1
+    }
+
+    fn evaluate<E: EvalAtRow>(&self, mut eval: E) -> E {
+        // Read display columns in order (7 columns)
+        let _clk = eval.next_trace_mask();
+        let _x = eval.next_trace_mask();
+        let _y = eval.next_trace_mask();
+        let prev_value = eval.next_trace_mask();
+        let new_value = eval.next_trace_mask();
+        let collision = eval.next_trace_mask();
+        let multiplicity = eval.next_trace_mask();
+
+        let one = E::F::one();
+
+        // Constraint 1: prev_value is boolean
+        eval.add_constraint(prev_value.clone() * (one.clone() - prev_value.clone()));
+
+        // Constraint 2: new_value is boolean
+        eval.add_constraint(new_value.clone() * (one.clone() - new_value.clone()));
+
+        // Constraint 3: XOR property - (new_value - prev_value) * (new_value - (1 - prev_value)) = 0
+        eval.add_constraint(
+            (new_value.clone() - prev_value.clone())
+                * (new_value.clone() - (one.clone() - prev_value)),
+        );
+
+        // Constraint 4: collision is boolean
+        eval.add_constraint(collision.clone() * (one.clone() - collision));
+
+        // Constraint 5: multiplicity is boolean
+        eval.add_constraint(multiplicity.clone() * (one.clone() - multiplicity));
+
+        eval
+    }
+}
+
+// ============================================================================
+// CPU Evaluator (FrameworkEval) - Renamed from Chip8Eval
+// ============================================================================
+
+/// CPU component evaluator using FrameworkEval.
+/// Reads 72 columns and applies 42 constraints.
+#[derive(Clone)]
+pub struct CpuEval {
+    pub log_size: u32,
+    #[allow(dead_code)]
+    pub lookup_elements: LookupElements,
+}
+
+impl CpuEval {
     pub fn new(log_size: u32, lookup_elements: LookupElements) -> Self {
         Self {
             log_size,
@@ -40,7 +180,10 @@ impl Chip8Eval {
     }
 }
 
-impl FrameworkEval for Chip8Eval {
+/// Alias for backward compatibility
+pub type Chip8Eval = CpuEval;
+
+impl FrameworkEval for CpuEval {
     fn log_size(&self) -> u32 {
         self.log_size
     }

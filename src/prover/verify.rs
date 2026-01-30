@@ -16,7 +16,7 @@ use stwo::core::proof::StarkProof;
 use stwo::core::vcs::blake2_merkle::{Blake2sMerkleChannel, Blake2sMerkleHasher};
 use stwo::core::verifier::verify;
 
-use super::components::cpu::NUM_CPU_COLUMNS;
+use super::components::unified::{NUM_CPU_COLUMNS, NUM_MEMORY_COLUMNS, NUM_DISPLAY_COLUMNS};
 use super::components::Components;
 use super::relations::LookupElements;
 use super::types::{default_pcs_config, Chip8Proof, POW_BITS, ProverError, PublicData, QM31};
@@ -56,11 +56,15 @@ pub fn verify_proof(proof: &Chip8Proof, rom: &[u8]) -> Result<(), ProverError> {
         channel,
     );
 
-    // Tree 1: CPU trace columns (72 columns)
-    let cpu_sizes = vec![proof.claim.cpu_log_size; NUM_CPU_COLUMNS];
+    // Tree 1: ALL main trace columns (CPU + Memory + Display = 87 columns)
+    // Following stark-v pattern: all columns concatenated in one tree
+    let mut tree1_sizes = Vec::with_capacity(NUM_CPU_COLUMNS + NUM_MEMORY_COLUMNS + NUM_DISPLAY_COLUMNS);
+    tree1_sizes.extend(vec![proof.claim.cpu_log_size; NUM_CPU_COLUMNS]);
+    tree1_sizes.extend(vec![proof.claim.memory_log_size; NUM_MEMORY_COLUMNS]);
+    tree1_sizes.extend(vec![proof.claim.display_log_size; NUM_DISPLAY_COLUMNS]);
     commitment_scheme.commit(
         stark_proof.0.commitments[1].clone(),
-        &cpu_sizes,
+        &tree1_sizes,
         channel,
     );
 
@@ -81,13 +85,18 @@ pub fn verify_proof(proof: &Chip8Proof, rom: &[u8]) -> Result<(), ProverError> {
     // Step 10: Mix interaction claim into channel
     proof.interaction_claim.mix_into(channel);
 
-    // Step 11: Verify LogUp sum is zero (placeholder - will be enforced when LogUp is implemented)
+    // Step 11: Interaction trace (Tree 2) - temporarily disabled
+    // TODO: Re-enable when component bounds properly include Tree 2
+    // let interaction_log_sizes = &proof.interaction_claim.log_sizes;
+    // if !interaction_log_sizes.is_empty() && stark_proof.0.commitments.len() > 2 { ... }
+
+    // Step 12: Verify LogUp sum is zero (placeholder - will be enforced when LogUp is implemented)
     verify_logup_balance(&proof.interaction_claim)?;
 
-    // Step 12: Create components for verification
+    // Step 14: Create components for verification
     let components = Components::new(&proof.claim, &lookup_elements, &proof.interaction_claim);
 
-    // Step 13: Call STWO verify() for cryptographic STARK verification
+    // Step 15: Call STWO verify() for cryptographic STARK verification
     verify(
         &components.verifiers(),
         channel,

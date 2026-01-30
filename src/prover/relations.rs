@@ -12,14 +12,34 @@ use stwo_constraint_framework::relation;
 relation!(MemoryElements, 5);  // (addr_space, addr, clk, value, is_write)
 relation!(DisplayElements, 5); // (clk, x, y, prev_value, new_value)
 
+/// Macro to add a LogUp relation entry in an evaluator.
+/// Usage: add_to_relation!(eval, relation, multiplicity, col1, col2, ...);
+#[macro_export]
+macro_rules! add_to_relation {
+    ($eval:expr, $relation:expr, $multiplicity:expr, $($col:expr),+ $(,)?) => {
+        {
+            #[allow(clippy::cloned_ref_to_slice_refs)]
+            $eval.add_to_relation(stwo_constraint_framework::RelationEntry::new(
+                &$relation,
+                ($multiplicity).into(),
+                &[$($col.clone()),*],
+            ))
+        }
+    };
+}
+
 /// Lookup elements drawn from the channel after commitment.
-/// These random values combine relation tuples into single field elements.
+/// These contain the actual relation types for LogUp verification.
 #[derive(Clone, Debug)]
 pub struct LookupElements {
     /// Elements for memory relation: (addr_space, addr, clk, value, is_write)
     pub memory: [QM31; 5],
     /// Elements for display relation: (clk, x, y, prev_value, new_value)
     pub display: [QM31; 5],
+    /// Memory relation for LogUp (FrameworkEval compatible)
+    pub memory_relation: MemoryElements,
+    /// Display relation for LogUp (FrameworkEval compatible)
+    pub display_relation: DisplayElements,
 }
 
 impl Default for LookupElements {
@@ -27,6 +47,8 @@ impl Default for LookupElements {
         Self {
             memory: [QM31::from_u32_unchecked(0, 0, 0, 0); 5],
             display: [QM31::from_u32_unchecked(0, 0, 0, 0); 5],
+            memory_relation: MemoryElements::dummy(),
+            display_relation: DisplayElements::dummy(),
         }
     }
 }
@@ -34,17 +56,38 @@ impl Default for LookupElements {
 impl LookupElements {
     /// Create lookup elements from raw values (for testing or deterministic replay).
     pub fn from_raw(memory: [QM31; 5], display: [QM31; 5]) -> Self {
-        Self { memory, display }
+        Self {
+            memory,
+            display,
+            memory_relation: MemoryElements::dummy(),
+            display_relation: DisplayElements::dummy(),
+        }
     }
 
-    /// Convert to MemoryElements for use with FrameworkEval.
-    pub fn to_memory_elements(&self) -> MemoryElements {
-        MemoryElements::dummy()
-    }
+    /// Draw lookup elements from a channel.
+    pub fn draw(channel: &mut impl stwo::core::channel::Channel) -> Self {
+        // Draw raw elements for interaction trace generation
+        // Uses the old formula: elements[0] + elements[1]*v0 + elements[2]*v1 + ...
+        let mut memory = [QM31::from_u32_unchecked(0, 0, 0, 0); 5];
+        let mut display = [QM31::from_u32_unchecked(0, 0, 0, 0); 5];
 
-    /// Convert to DisplayElements for use with FrameworkEval.
-    pub fn to_display_elements(&self) -> DisplayElements {
-        DisplayElements::dummy()
+        for i in 0..5 {
+            memory[i] = channel.draw_secure_felt();
+        }
+        for i in 0..5 {
+            display[i] = channel.draw_secure_felt();
+        }
+
+        // Also draw relations for FrameworkEval (uses different formula)
+        let memory_relation = MemoryElements::draw(channel);
+        let display_relation = DisplayElements::draw(channel);
+
+        Self {
+            memory,
+            display,
+            memory_relation,
+            display_relation,
+        }
     }
 }
 

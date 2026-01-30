@@ -120,8 +120,11 @@ pub mod memory {
     pub const MULTIPLICITY: usize = 5;
     pub const PREV_CLK: usize = 6;
     pub const PREV_VALUE: usize = 7;
+    /// 1 if this is the first access to this address, 0 otherwise.
+    /// Used to gate read consistency constraints (first reads establish initial value).
+    pub const IS_FIRST_ACCESS: usize = 8;
 
-    pub const NUM_COLUMNS: usize = 8;
+    pub const NUM_COLUMNS: usize = 9;
 }
 
 /// Column indices for the display trace.

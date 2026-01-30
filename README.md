@@ -100,7 +100,7 @@ src/prover/
 The prover uses three AIR tables:
 
 - **CPU Table** (72 columns): Clock, PC, registers V0-VF, I, SP, DT, ST, decoded opcode fields, instruction flags, memory/display operation counts
-- **Memory Table** (8 columns): Address space, address, clock, value, is_write, multiplicity, prev_clk, prev_value
+- **Memory Table** (9 columns): Address space, address, clock, value, is_write, multiplicity, prev_clk, prev_value, is_first_access
 - **Display Table** (7 columns): Clock, x, y, prev_value, new_value, collision, multiplicity
 
 ### LogUp Protocol
@@ -116,18 +116,18 @@ The STWO integration follows the stark-v architectural pattern:
 
 | Component | Status | Description |
 |-----------|--------|-------------|
-| Trace Generation | ✅ Complete | 72 CPU columns, 8 memory columns, 7 display columns |
+| Trace Generation | ✅ Complete | 72 CPU columns, 9 memory columns, 7 display columns |
 | STARK Prover | ✅ Complete | Circle STARKs with FRI over M31 field |
 | STARK Verifier | ✅ Complete | Full cryptographic verification via STWO verify() |
 | ROM Commitment | ✅ Complete | Blake2s cryptographic hash |
 | CPU Constraints | ✅ Complete | 42 constraints (decode, flags, PC transitions) |
+| Memory Component | ✅ Complete | 4 constraints (boolean flags, read consistency) |
+| Display Component | ✅ Complete | 5 constraints (boolean flags, XOR property) |
+| Unified FrameworkEval | ✅ Complete | Multi-component constraints using stwo patterns |
+| FrameworkComponent | ✅ Complete | All 3 components with TraceLocationAllocator |
+| Multi-Component Proving | ✅ Complete | CPU, Memory, Display in single proof |
 | Interaction Traces | ✅ Complete | LogUp fraction computation for memory/display |
-| Memory Component | ✅ Complete | 3 constraints (boolean, read consistency) |
-| Display Component | ✅ Complete | 5 constraints (boolean, XOR property) |
-| Unified FrameworkEval | ✅ Complete | Combined CPU constraints using stwo patterns |
-| FrameworkComponent | ✅ Complete | Wraps Chip8Eval with TraceLocationAllocator |
-| LogUp Sum Computation | ✅ Complete | Computes LogUp fractions for memory/display |
-| Multi-Tree Commitment | 🔄 Planned | Memory/display as separate committed trees |
+| LogUp Integration | 🔄 Planned | Add relations to evaluators, commit Tree 2 |
 | LogUp Sum Enforcement | 🔄 Planned | Verifying LogUp sum = 0 |
 
 The implementation provides **full cryptographic security** for CPU instruction execution through STARK verification. Proofs are cryptographically verified using STWO's FRI-based verification.

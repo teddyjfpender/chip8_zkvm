@@ -68,17 +68,21 @@ pub fn prove_execution(trace: &Trace, rom: &[u8]) -> Result<Chip8Proof, ProverEr
     public_data.mix_into(channel);
 
     // Step 7: Convert raw traces to CircleEvaluations and commit
+    // Following stark-v pattern: ALL columns go into Tree 1 (concatenated)
     let cpu_evals = raw_traces_to_circle_evals(&raw_traces.cpu, claim.cpu_log_size);
+    let memory_evals = raw_traces_to_circle_evals(&raw_traces.memory, claim.memory_log_size);
+    let display_evals = raw_traces_to_circle_evals(&raw_traces.display, claim.display_log_size);
 
     // Tree 0: Preprocessed columns (empty for now)
     let tree0_builder = commitment_scheme.tree_builder();
     tree0_builder.commit(channel);
 
-    // Tree 1: CPU trace columns (72 columns)
-    // Memory and display traces are NOT committed as separate trees for now.
-    // Their consistency will be enforced through LogUp once fully integrated.
+    // Tree 1: ALL main trace columns (CPU + Memory + Display concatenated)
+    // Layout: [CPU: 72 cols @ cpu_log_size] [Memory: 8 cols @ mem_log_size] [Display: 7 cols @ disp_log_size]
     let mut tree1_builder = commitment_scheme.tree_builder();
     tree1_builder.extend_evals(cpu_evals);
+    tree1_builder.extend_evals(memory_evals);
+    tree1_builder.extend_evals(display_evals);
     tree1_builder.commit(channel);
 
     // Step 8: Mix claim into channel
@@ -107,11 +111,11 @@ pub fn prove_execution(trace: &Trace, rom: &[u8]) -> Result<Chip8Proof, ProverEr
     );
     interaction_claim.mix_into(channel);
 
-    // Interaction traces contain LogUp fractions for memory/display consistency
-    // NOTE: Interaction trace not committed as separate tree for now.
-    // The LogUp sum is computed and included in the interaction claim,
-    // but full LogUp tree commitment requires additional component coordination.
-    let _ = interaction_evals;
+    // Tree 2: Interaction trace (LogUp columns)
+    // TODO: Enable when LogUp relations are properly integrated into evaluators
+    // The interaction trace must be generated using the same random elements
+    // as the evaluator's add_to_relation() calls.
+    let _ = interaction_evals; // Generated but not committed
 
     // Step 12: Create components with matching trace structure
     let components = Components::new(&claim, &lookup_elements, &interaction_claim);
@@ -156,16 +160,8 @@ fn raw_traces_to_circle_evals(
 
 /// Draw lookup elements from the Fiat-Shamir channel.
 fn draw_lookup_elements_from_channel(channel: &mut Blake2sChannel) -> LookupElements {
-    // Draw random QM31 elements for LogUp relations
-    let mut memory = [QM31::from_u32_unchecked(0, 0, 0, 0); 5];
-    let mut display = [QM31::from_u32_unchecked(0, 0, 0, 0); 5];
-
-    for i in 0..5 {
-        memory[i] = channel.draw_secure_felt();
-        display[i] = channel.draw_secure_felt();
-    }
-
-    LookupElements::from_raw(memory, display)
+    // Use LookupElements::draw to properly initialize relations for LogUp
+    LookupElements::draw(channel)
 }
 
 /// Serialize the STARK proof to bytes.
@@ -212,10 +208,271 @@ mod tests {
         let trace = Trace::generate(&mut vm, 10, 12345).unwrap();
         let proof = prove_execution(&trace, &rom);
 
-        assert!(proof.is_ok());
+        assert!(proof.is_ok(), "Proof failed: {:?}", proof.err());
         let proof = proof.unwrap();
         assert_eq!(proof.public_data.initial_pc, 0x200);
         assert!(proof.public_data.num_steps <= 10);
         assert!(!proof.stark_proof_bytes.is_empty());
     }
+
+    #[test]
+    fn test_prove_cpu_only() {
+        // Debug test: only prove CPU component
+        let rom = vec![0x60, 0x05, 0x12, 0x00];
+
+        let cfg = Chip8Config::default();
+        let mut vm = Chip8::with_seed(cfg, 12345);
+        vm.load_rom(&rom);
+
+        let trace = Trace::generate(&mut vm, 10, 12345).unwrap();
+        let result = prove_cpu_only_debug(&trace, &rom);
+
+        assert!(result.is_ok(), "CPU-only proof failed: {:?}", result.err());
+    }
+
+    #[test]
+    fn test_prove_cpu_memory() {
+        // Debug test: prove CPU + Memory components
+        let rom = vec![0x60, 0x05, 0x12, 0x00];
+
+        let cfg = Chip8Config::default();
+        let mut vm = Chip8::with_seed(cfg, 12345);
+        vm.load_rom(&rom);
+
+        let trace = Trace::generate(&mut vm, 10, 12345).unwrap();
+        let result = prove_cpu_memory_debug(&trace, &rom);
+
+        assert!(result.is_ok(), "CPU+Memory proof failed: {:?}", result.err());
+    }
+
+    #[test]
+    fn test_prove_memory_only() {
+        // Debug test: only prove Memory component
+        let rom = vec![0x60, 0x05, 0x12, 0x00];
+
+        let cfg = Chip8Config::default();
+        let mut vm = Chip8::with_seed(cfg, 12345);
+        vm.load_rom(&rom);
+
+        let trace = Trace::generate(&mut vm, 10, 12345).unwrap();
+        let result = prove_memory_only_debug(&trace, &rom);
+
+        assert!(result.is_ok(), "Memory-only proof failed: {:?}", result.err());
+    }
+}
+
+/// Debug version: Only prove CPU component.
+#[cfg(test)]
+fn prove_cpu_only_debug(trace: &Trace, rom: &[u8]) -> Result<(), ProverError> {
+    use super::components::unified::CpuEval;
+    use stwo_constraint_framework::{FrameworkComponent, TraceLocationAllocator};
+
+    let (raw_traces, public_data) = generate_traces(trace, rom)?;
+    let claim = create_claim(&raw_traces);
+
+    let config = default_pcs_config();
+    let log_size = claim.cpu_log_size;
+
+    let twiddles = SimdBackend::precompute_twiddles(
+        CanonicCoset::new(log_size + 2 + config.fri_config.log_blowup_factor)
+            .circle_domain()
+            .half_coset,
+    );
+
+    let channel = &mut Blake2sChannel::default();
+    let mut commitment_scheme =
+        CommitmentSchemeProver::<_, Blake2sMerkleChannel>::new(config, &twiddles);
+    commitment_scheme.set_store_polynomials_coefficients();
+
+    public_data.mix_into(channel);
+
+    // Only CPU columns
+    let cpu_evals = raw_traces_to_circle_evals(&raw_traces.cpu, claim.cpu_log_size);
+
+    // Tree 0: empty
+    let tree0_builder = commitment_scheme.tree_builder();
+    tree0_builder.commit(channel);
+
+    // Tree 1: CPU only
+    let mut tree1_builder = commitment_scheme.tree_builder();
+    tree1_builder.extend_evals(cpu_evals);
+    tree1_builder.commit(channel);
+
+    claim.mix_into(channel);
+
+    let pow_nonce = SimdBackend::grind(channel, POW_BITS);
+    channel.mix_u64(pow_nonce);
+
+    let lookup_elements = draw_lookup_elements_from_channel(channel);
+
+    let interaction_claim = InteractionClaim::new(
+        QM31::from_u32_unchecked(0, 0, 0, 0),
+        QM31::from_u32_unchecked(0, 0, 0, 0),
+        vec![],
+    );
+    interaction_claim.mix_into(channel);
+
+    // Create CPU-only component
+    let mut allocator = TraceLocationAllocator::default();
+    let cpu_eval = CpuEval::new(claim.cpu_log_size, lookup_elements);
+    let cpu_framework = FrameworkComponent::new(
+        &mut allocator,
+        cpu_eval,
+        stwo::core::fields::qm31::SecureField::from(QM31::from_u32_unchecked(0, 0, 0, 0)),
+    );
+
+    let provers: Vec<&dyn stwo::prover::ComponentProver<SimdBackend>> = vec![&cpu_framework];
+
+    prove(&provers, channel, commitment_scheme)
+        .map_err(|e| ProverError::ProofGeneration(format!("{:?}", e)))?;
+
+    Ok(())
+}
+
+/// Debug version: Prove Memory component only.
+#[cfg(test)]
+fn prove_memory_only_debug(trace: &Trace, rom: &[u8]) -> Result<(), ProverError> {
+    use super::components::unified::MemoryEval;
+    use stwo_constraint_framework::{FrameworkComponent, TraceLocationAllocator};
+
+    let (raw_traces, public_data) = generate_traces(trace, rom)?;
+    let claim = create_claim(&raw_traces);
+
+    let config = default_pcs_config();
+    let log_size = claim.memory_log_size;
+
+    let twiddles = SimdBackend::precompute_twiddles(
+        CanonicCoset::new(log_size + 2 + config.fri_config.log_blowup_factor)
+            .circle_domain()
+            .half_coset,
+    );
+
+    let channel = &mut Blake2sChannel::default();
+    let mut commitment_scheme =
+        CommitmentSchemeProver::<_, Blake2sMerkleChannel>::new(config, &twiddles);
+    commitment_scheme.set_store_polynomials_coefficients();
+
+    public_data.mix_into(channel);
+
+    // Only Memory columns
+    let memory_evals = raw_traces_to_circle_evals(&raw_traces.memory, claim.memory_log_size);
+
+    // Tree 0: empty
+    let tree0_builder = commitment_scheme.tree_builder();
+    tree0_builder.commit(channel);
+
+    // Tree 1: Memory only
+    let mut tree1_builder = commitment_scheme.tree_builder();
+    tree1_builder.extend_evals(memory_evals);
+    tree1_builder.commit(channel);
+
+    claim.mix_into(channel);
+
+    let pow_nonce = SimdBackend::grind(channel, POW_BITS);
+    channel.mix_u64(pow_nonce);
+
+    let lookup_elements = draw_lookup_elements_from_channel(channel);
+
+    let interaction_claim = InteractionClaim::new(
+        QM31::from_u32_unchecked(0, 0, 0, 0),
+        QM31::from_u32_unchecked(0, 0, 0, 0),
+        vec![],
+    );
+    interaction_claim.mix_into(channel);
+
+    // Create Memory-only component
+    let mut allocator = TraceLocationAllocator::default();
+    let memory_eval = MemoryEval::new(claim.memory_log_size, lookup_elements);
+    let memory_framework = FrameworkComponent::new(
+        &mut allocator,
+        memory_eval,
+        stwo::core::fields::qm31::SecureField::from(QM31::from_u32_unchecked(0, 0, 0, 0)),
+    );
+
+    let provers: Vec<&dyn stwo::prover::ComponentProver<SimdBackend>> = vec![&memory_framework];
+
+    prove(&provers, channel, commitment_scheme)
+        .map_err(|e| ProverError::ProofGeneration(format!("{:?}", e)))?;
+
+    Ok(())
+}
+
+/// Debug version: Prove CPU + Memory components.
+#[cfg(test)]
+fn prove_cpu_memory_debug(trace: &Trace, rom: &[u8]) -> Result<(), ProverError> {
+    use super::components::unified::{CpuEval, MemoryEval};
+    use stwo_constraint_framework::{FrameworkComponent, TraceLocationAllocator};
+
+    let (raw_traces, public_data) = generate_traces(trace, rom)?;
+    let claim = create_claim(&raw_traces);
+
+    let config = default_pcs_config();
+    let log_size = claim.cpu_log_size.max(claim.memory_log_size);
+
+    let twiddles = SimdBackend::precompute_twiddles(
+        CanonicCoset::new(log_size + 2 + config.fri_config.log_blowup_factor)
+            .circle_domain()
+            .half_coset,
+    );
+
+    let channel = &mut Blake2sChannel::default();
+    let mut commitment_scheme =
+        CommitmentSchemeProver::<_, Blake2sMerkleChannel>::new(config, &twiddles);
+    commitment_scheme.set_store_polynomials_coefficients();
+
+    public_data.mix_into(channel);
+
+    // CPU and Memory columns
+    let cpu_evals = raw_traces_to_circle_evals(&raw_traces.cpu, claim.cpu_log_size);
+    let memory_evals = raw_traces_to_circle_evals(&raw_traces.memory, claim.memory_log_size);
+
+    // Tree 0: empty
+    let tree0_builder = commitment_scheme.tree_builder();
+    tree0_builder.commit(channel);
+
+    // Tree 1: CPU + Memory
+    let mut tree1_builder = commitment_scheme.tree_builder();
+    tree1_builder.extend_evals(cpu_evals);
+    tree1_builder.extend_evals(memory_evals);
+    tree1_builder.commit(channel);
+
+    claim.mix_into(channel);
+
+    let pow_nonce = SimdBackend::grind(channel, POW_BITS);
+    channel.mix_u64(pow_nonce);
+
+    let lookup_elements = draw_lookup_elements_from_channel(channel);
+
+    let interaction_claim = InteractionClaim::new(
+        QM31::from_u32_unchecked(0, 0, 0, 0),
+        QM31::from_u32_unchecked(0, 0, 0, 0),
+        vec![],
+    );
+    interaction_claim.mix_into(channel);
+
+    // Create components with shared allocator
+    let mut allocator = TraceLocationAllocator::default();
+    let cpu_eval = CpuEval::new(claim.cpu_log_size, lookup_elements.clone());
+    let cpu_framework = FrameworkComponent::new(
+        &mut allocator,
+        cpu_eval,
+        stwo::core::fields::qm31::SecureField::from(QM31::from_u32_unchecked(0, 0, 0, 0)),
+    );
+
+    let memory_eval = MemoryEval::new(claim.memory_log_size, lookup_elements);
+    let memory_framework = FrameworkComponent::new(
+        &mut allocator,
+        memory_eval,
+        stwo::core::fields::qm31::SecureField::from(QM31::from_u32_unchecked(0, 0, 0, 0)),
+    );
+
+    let provers: Vec<&dyn stwo::prover::ComponentProver<SimdBackend>> = vec![
+        &cpu_framework,
+        &memory_framework,
+    ];
+
+    prove(&provers, channel, commitment_scheme)
+        .map_err(|e| ProverError::ProofGeneration(format!("{:?}", e)))?;
+
+    Ok(())
 }
