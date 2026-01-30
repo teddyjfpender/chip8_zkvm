@@ -888,3 +888,135 @@ fn test_xochip_multiplane_same_data_both_planes() {
     assert_eq!(vm.display.get_pixel(0, 0), 3, "Pixel should be on in both planes");
     assert_eq!(vm.display.get_pixel(1, 0), 0, "Adjacent pixel should be off");
 }
+
+// ============================================================================
+// SUPER-CHIP/XO-CHIP mode switching (00FF/00FE)
+// ============================================================================
+
+#[test]
+fn test_00ff_hires_clears_display() {
+    // 00FF should enable hi-res mode AND clear the display
+    let mut vm = vm_with_program(&[
+        0xA2, 0x0C,  // 0x200: LD I, 0x20C (sprite location)
+        0x60, 0x00,  // 0x202: LD V0, 0
+        0x61, 0x00,  // 0x204: LD V1, 0
+        0xD0, 0x11,  // 0x206: DRW V0, V1, 1 (draw sprite)
+        0x00, 0xFF,  // 0x208: HIGH (enable hi-res, should clear)
+        0x00, 0x00,  // 0x20A: NOP padding
+        0xFF,        // 0x20C: Sprite data
+    ], true);
+
+    // Draw sprite
+    for _ in 0..4 { step(&mut vm); }
+    assert_eq!(vm.display.get_pixel(0, 0), 1, "Pixel should be on after draw");
+
+    // Enable hi-res - should clear display
+    step(&mut vm);
+    assert!(vm.display.hires, "Should be in hi-res mode");
+    assert_eq!(vm.display.get_pixel(0, 0), 0, "Display should be cleared after 00FF");
+}
+
+#[test]
+fn test_00ff_hires_clears_even_when_already_hires() {
+    // Critical regression test for t8nks level 2 terrain bug:
+    // 00FF should clear display EVEN when already in hi-res mode.
+    // Many games (like t8nks) rely on this behavior to clear between screens.
+    let mut vm = vm_with_program(&[
+        0x00, 0xFF,  // 0x200: HIGH (enable hi-res first time)
+        0xA2, 0x10,  // 0x202: LD I, 0x210 (sprite location)
+        0x60, 0x00,  // 0x204: LD V0, 0
+        0x61, 0x00,  // 0x206: LD V1, 0
+        0xD0, 0x11,  // 0x208: DRW V0, V1, 1 (draw sprite)
+        0x00, 0xFF,  // 0x20A: HIGH (hi-res again - MUST still clear!)
+        0xD0, 0x11,  // 0x20C: DRW V0, V1, 1 (draw sprite again)
+        0x00, 0x00,  // 0x20E: padding
+        0xFF,        // 0x210: Sprite data
+    ], true);
+
+    // First hi-res enable
+    step(&mut vm);
+    assert!(vm.display.hires, "Should be in hi-res mode");
+
+    // Draw sprite
+    for _ in 0..4 { step(&mut vm); }
+    assert_eq!(vm.display.get_pixel(0, 0), 1, "Pixel should be on after first draw");
+
+    // Second hi-res enable (already in hi-res mode)
+    step(&mut vm);
+    assert!(vm.display.hires, "Should still be in hi-res mode");
+    assert_eq!(vm.display.get_pixel(0, 0), 0, "Display MUST be cleared even when already in hi-res");
+
+    // Draw sprite again - should succeed with VF=0 (no collision)
+    step(&mut vm);
+    assert_eq!(vm.state.v[0xF], 0, "No collision expected on fresh display");
+    assert_eq!(vm.display.get_pixel(0, 0), 1, "Pixel should be on after second draw");
+}
+
+#[test]
+fn test_00fe_lores_clears_display() {
+    // 00FE should disable hi-res mode AND clear the display
+    let mut vm = vm_with_program(&[
+        0x00, 0xFF,  // 0x200: HIGH (enable hi-res)
+        0xA2, 0x0E,  // 0x202: LD I, 0x20E (sprite location)
+        0x60, 0x00,  // 0x204: LD V0, 0
+        0x61, 0x00,  // 0x206: LD V1, 0
+        0xD0, 0x11,  // 0x208: DRW V0, V1, 1 (draw sprite)
+        0x00, 0xFE,  // 0x20A: LOW (disable hi-res, should clear)
+        0x00, 0x00,  // 0x20C: padding
+        0xFF,        // 0x20E: Sprite data
+    ], true);
+
+    // Enable hi-res and draw sprite
+    for _ in 0..5 { step(&mut vm); }
+    assert!(vm.display.hires, "Should be in hi-res mode");
+    assert_eq!(vm.display.get_pixel(0, 0), 1, "Pixel should be on after draw");
+
+    // Disable hi-res - should clear display
+    step(&mut vm);
+    assert!(!vm.display.hires, "Should be in lo-res mode");
+    assert_eq!(vm.display.get_pixel(0, 0), 0, "Display should be cleared after 00FE");
+}
+
+// ============================================================================
+// Fx0A - Wait for key (with release)
+// ============================================================================
+
+#[test]
+fn test_fx0a_wait_for_key_and_release() {
+    // Fx0A should wait for key press AND release before continuing.
+    // This prevents menu selections from immediately triggering actions
+    // in the next screen (e.g., pressing E to select campaign shouldn't fire).
+    use crate::chip8::StepOutcome;
+
+    let mut vm = vm_with_program(&[
+        0xF0, 0x0A,  // 0x200: LD V0, K (wait for key)
+        0x60, 0x42,  // 0x202: LD V0, 0x42 (this should only execute after key release)
+    ], false);
+
+    // Step should block (no key pressed)
+    let outcome = vm.step(false, None).unwrap();
+    assert_eq!(outcome, StepOutcome::WaitForKey);
+    assert_eq!(vm.state.pc, 0x200, "PC should not advance while waiting");
+
+    // Press key 5
+    vm.set_key(5, true);
+
+    // Step should still block (key pressed but not released yet)
+    let outcome = vm.step(false, None).unwrap();
+    assert_eq!(outcome, StepOutcome::WaitForKey);
+    assert_eq!(vm.state.pc, 0x200, "PC should not advance while key still held");
+    assert_eq!(vm.state.v[0], 5, "V0 should contain the pressed key");
+
+    // Release key 5
+    vm.set_key(5, false);
+
+    // Now step should continue
+    let outcome = vm.step(false, None).unwrap();
+    assert_eq!(outcome, StepOutcome::Continue);
+    assert_eq!(vm.state.pc, 0x202, "PC should advance after key released");
+    assert_eq!(vm.state.v[0], 5, "V0 should still contain the key that was pressed");
+
+    // Next instruction should execute normally
+    step(&mut vm);
+    assert_eq!(vm.state.v[0], 0x42, "Next instruction should have executed");
+}

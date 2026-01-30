@@ -66,7 +66,7 @@ pub struct PlayConfig {
 impl Default for PlayConfig {
     fn default() -> Self {
         Self {
-            steps_per_second: 700, // Standard CHIP-8 speed
+            steps_per_second: 20000, // High speed reduces XOR flicker significantly
             max_steps: 0,
             scale: Scale::X8,
             seed: 0xC0FFEE,

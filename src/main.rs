@@ -24,7 +24,7 @@ OPTIONS:
   --verify       Verify trace after execution (native verifier)
   --prove        Generate ZK proof (requires --features stwo)
   --proof FILE   Write proof to FILE (default: proof.bin)
-  --speed N      CPU speed in Hz for play mode (default: 700)
+  --speed N      CPU speed in Hz for play mode (default: 20000)
   --debug        Enable debug output (play mode only)
 
 EXAMPLES:
@@ -93,7 +93,7 @@ fn main() {
     #[allow(unused_mut, unused_assignments)]
     let mut proof_path = String::from("proof.bin");
     #[allow(unused_mut, unused_assignments)]
-    let mut cpu_speed: u32 = 700;
+    let mut cpu_speed: u32 = 20000; // High speed reduces XOR flicker
     #[allow(unused_mut, unused_assignments)]
     let mut debug_mode = false;
 

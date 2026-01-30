@@ -28,6 +28,8 @@ pub struct Chip8 {
     rng: XorShift32,
     /// Flag registers for SUPER-CHIP (Fx75/Fx85) - 16 bytes of persistent storage
     flags: [u8; 16],
+    /// For Fx0A: which key we're waiting to be released (None = waiting for press)
+    wait_key_release: Option<u8>,
 }
 
 impl Chip8 {
@@ -50,6 +52,7 @@ impl Chip8 {
             keys: [false; 16],
             rng: XorShift32::new(0xC0FFEE_u32),
             flags: [0; 16],
+            wait_key_release: None,
         }
     }
 
@@ -70,6 +73,7 @@ impl Chip8 {
         self.display.hires = false;
         self.display.active_planes = 1;
         self.keys = [false; 16];
+        self.wait_key_release = None;
     }
 
     pub fn load_rom(&mut self, rom: &[u8]) {
@@ -90,6 +94,11 @@ impl Chip8 {
     pub fn set_key(&mut self, key: u8, pressed: bool) {
         let idx = (key & 0xF) as usize;
         self.keys[idx] = pressed;
+    }
+
+    pub fn is_key_pressed(&self, key: u8) -> bool {
+        let idx = (key & 0xF) as usize;
+        self.keys[idx]
     }
 
     pub fn key_mask(&self) -> u16 {
@@ -481,15 +490,33 @@ impl Chip8 {
                 self.state.v[x] = self.state.dt;
             }
 
-            // Fx0A: LD Vx, K (wait for key)
+            // Fx0A: LD Vx, K (wait for key press AND release)
+            // Original COSMAC VIP behavior: wait for press, store key, wait for release
             _ if opcode & 0xF0FF == 0xF00A => {
-                if let Some((idx, _)) = self.keys.iter().enumerate().find(|(_, &p)| p) {
-                    self.state.v[x] = idx as u8;
-                    if let Some(w) = witness.as_deref_mut() {
-                        w.key_consumed = Some(idx as u8);
+                if let Some(key) = self.wait_key_release {
+                    // Phase 2: We've detected a key press, now waiting for release
+                    if !self.keys[key as usize] {
+                        // Key released - we can continue
+                        self.wait_key_release = None;
+                        // v[x] was already set in phase 1
+                    } else {
+                        // Still waiting for release
+                        next_pc = pc;
                     }
                 } else {
-                    next_pc = pc; // Block
+                    // Phase 1: Waiting for any key to be pressed
+                    if let Some((idx, _)) = self.keys.iter().enumerate().find(|(_, &p)| p) {
+                        self.state.v[x] = idx as u8;
+                        self.wait_key_release = Some(idx as u8);
+                        if let Some(w) = witness.as_deref_mut() {
+                            w.key_consumed = Some(idx as u8);
+                        }
+                        // Stay on this instruction to wait for release
+                        next_pc = pc;
+                    } else {
+                        // No key pressed, keep waiting
+                        next_pc = pc;
+                    }
                 }
             }
 
