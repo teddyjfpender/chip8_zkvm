@@ -63,7 +63,8 @@ pub fn generate_traces(trace: &Trace, rom: &[u8]) -> Result<(RawTraces, PublicDa
     let mut cpu_cols = vec![vec![M31::from(0); cpu_size]; columns::cpu::NUM_COLUMNS];
 
     // Track display state for prev_value
-    let mut display_state = [[false; 64]; 32];
+    // Support both lo-res (64x32) and hi-res (128x64) modes
+    let mut display_state = [[false; 128]; 64];
 
     for (row_idx, row) in trace.rows.iter().enumerate() {
         // Get next PC from next row or final state
@@ -194,7 +195,7 @@ fn fill_cpu_row(
     next_pc: u16,
     memory_accesses: &mut Vec<MemoryAccess>,
     display_accesses: &mut Vec<DisplayAccess>,
-    display_state: &mut [[bool; 64]; 32],
+    display_state: &mut [[bool; 128]; 64],
 ) {
     let state = &row.state_before;
     let decoded = decode(row.opcode);

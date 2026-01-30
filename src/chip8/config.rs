@@ -27,6 +27,13 @@ pub struct Chip8Config {
 
     /// Timer tick policy.
     pub timer_tick_policy: TimerTickPolicy,
+
+    /// If true, enable XO-CHIP extensions:
+    /// - 64KB memory
+    /// - 128x64 hi-res display
+    /// - 2 display planes
+    /// - Additional instructions (scroll, plane, long I, etc.)
+    pub xo_chip: bool,
 }
 
 impl Default for Chip8Config {
@@ -36,6 +43,20 @@ impl Default for Chip8Config {
             load_store_increments_i: true,
             set_vf_on_i_overflow: false,
             timer_tick_policy: TimerTickPolicy::Explicit,
+            xo_chip: false,
+        }
+    }
+}
+
+impl Chip8Config {
+    /// Create a config for XO-CHIP mode.
+    pub fn xo_chip() -> Self {
+        Self {
+            shift_uses_vy: false,
+            load_store_increments_i: false, // XO-CHIP typically doesn't increment I
+            set_vf_on_i_overflow: false,
+            timer_tick_policy: TimerTickPolicy::Explicit,
+            xo_chip: true,
         }
     }
 }

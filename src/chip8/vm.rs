@@ -1,9 +1,9 @@
-//! CHIP-8 interpreter core.
+//! CHIP-8 interpreter core with SUPER-CHIP and XO-CHIP support.
 
 use super::config::{Chip8Config, TimerTickPolicy};
 use super::display::Display;
 use super::instr::decode;
-use super::memory::{Memory, FONT_START};
+use super::memory::{Memory, FONT_START, LARGE_FONT_START};
 use super::rng::XorShift32;
 use super::state::Chip8State;
 use super::witness::StepWitness;
@@ -14,7 +14,7 @@ pub enum StepOutcome {
     Continue,
     /// The VM is blocked on `Fx0A` (wait for key).
     WaitForKey,
-    /// A non-standard `0x0000` instruction was encountered.
+    /// A halt instruction was encountered (0x0000 or 0x00FD).
     Halt,
 }
 
@@ -30,8 +30,16 @@ pub struct Chip8 {
 
 impl Chip8 {
     pub fn new(cfg: Chip8Config) -> Self {
-        let mut mem = Memory::default();
-        mem.load_font_set();
+        let mem = if cfg.xo_chip {
+            let mut m = Memory::new_xochip();
+            m.load_font_set();
+            m.load_large_font_set();
+            m
+        } else {
+            let mut m = Memory::default();
+            m.load_font_set();
+            m
+        };
         Self {
             cfg,
             state: Chip8State::default(),
@@ -48,16 +56,30 @@ impl Chip8 {
         vm
     }
 
+    /// Create an XO-CHIP compatible VM.
+    pub fn new_xochip() -> Self {
+        Self::new(Chip8Config::xo_chip())
+    }
+
     pub fn reset(&mut self) {
         self.state = Chip8State::default();
-        self.display.clear();
+        self.display.clear_all();
+        self.display.hires = false;
+        self.display.active_planes = 1;
         self.keys = [false; 16];
-        // memory intentionally not cleared here.
     }
 
     pub fn load_rom(&mut self, rom: &[u8]) {
-        self.mem = Memory::default();
-        self.mem.load_font_set();
+        self.mem = if self.cfg.xo_chip {
+            let mut m = Memory::new_xochip();
+            m.load_font_set();
+            m.load_large_font_set();
+            m
+        } else {
+            let mut m = Memory::default();
+            m.load_font_set();
+            m
+        };
         self.mem.load_rom(rom);
         self.reset();
     }
@@ -110,8 +132,6 @@ impl Chip8 {
     }
 
     /// Executes a single instruction.
-    ///
-    /// * `timer_tick` is only used if `cfg.timer_tick_policy == Explicit`.
     pub fn step(&mut self, timer_tick: bool, mut witness: Option<&mut StepWitness>) -> Result<StepOutcome, String> {
         if let Some(w) = witness.as_deref_mut() {
             w.clear();
@@ -124,11 +144,12 @@ impl Chip8 {
 
         let pc = self.state.pc;
 
-        // Fetch opcode and log the two memory reads.
+        // Fetch opcode
         let hi = self.mem_read_u8(pc, witness.as_deref_mut());
         let lo = self.mem_read_u8(pc.wrapping_add(1), witness.as_deref_mut());
         let opcode = ((hi as u16) << 8) | (lo as u16);
 
+        // Halt on 0x0000
         if opcode == 0x0000 {
             return Ok(StepOutcome::Halt);
         }
@@ -137,16 +158,31 @@ impl Chip8 {
         let x = ins.x as usize;
         let y = ins.y as usize;
 
-        // By default, advance pc by 2.
+        // By default, advance pc by 2
         let mut next_pc = pc.wrapping_add(2);
 
-        match (ins.n1, ins.x, ins.y, ins.n, ins.kk, ins.nnn) {
-            (0x0, 0x0, 0xE, 0x0, _, _) => {
-                // 00E0: CLS
+        match opcode {
+            // === SUPER-CHIP / XO-CHIP special opcodes ===
+
+            // 00CN: Scroll down N pixels (SUPER-CHIP)
+            0x00C0..=0x00CF => {
+                let n = (opcode & 0x000F) as usize;
+                self.display.scroll_down(n);
+            }
+
+            // 00DN: Scroll up N pixels (XO-CHIP)
+            0x00D0..=0x00DF if self.cfg.xo_chip => {
+                let n = (opcode & 0x000F) as usize;
+                self.display.scroll_up(n);
+            }
+
+            // 00E0: CLS
+            0x00E0 => {
                 self.display.clear();
             }
-            (0x0, 0x0, 0xE, 0xE, _, _) => {
-                // 00EE: RET
+
+            // 00EE: RET
+            0x00EE => {
                 if self.state.sp == 0 {
                     return Err("Stack underflow on RET".to_string());
                 }
@@ -154,193 +190,329 @@ impl Chip8 {
                 let sp = self.state.sp as usize;
                 next_pc = self.state.stack[sp];
             }
-            (0x0, _, _, _, _, _) => {
-                // 0nnn: SYS (ignored)
-                // Historically jumps to RCA 1802 routine. Modern interpreters treat as NOP.
+
+            // 00FB: Scroll right 4 pixels (SUPER-CHIP)
+            0x00FB => {
+                self.display.scroll_right(4);
             }
-            (0x1, _, _, _, _, addr) => {
-                // 1nnn: JP addr
-                next_pc = addr;
+
+            // 00FC: Scroll left 4 pixels (SUPER-CHIP)
+            0x00FC => {
+                self.display.scroll_left(4);
             }
-            (0x2, _, _, _, _, addr) => {
-                // 2nnn: CALL addr
+
+            // 00FD: Exit (SUPER-CHIP)
+            0x00FD => {
+                return Ok(StepOutcome::Halt);
+            }
+
+            // 00FE: Low resolution mode (SUPER-CHIP)
+            0x00FE => {
+                self.display.set_hires(false);
+            }
+
+            // 00FF: High resolution mode (SUPER-CHIP)
+            0x00FF => {
+                self.display.set_hires(true);
+            }
+
+            // Default 0x0XXX: SYS (ignored)
+            _ if opcode & 0xF000 == 0x0000 => {
+                // NOP
+            }
+
+            // 1nnn: JP addr
+            _ if opcode & 0xF000 == 0x1000 => {
+                next_pc = ins.nnn;
+            }
+
+            // 2nnn: CALL addr
+            _ if opcode & 0xF000 == 0x2000 => {
                 let sp = self.state.sp as usize;
                 if sp >= 16 {
                     return Err("Stack overflow on CALL".to_string());
                 }
                 self.state.stack[sp] = pc.wrapping_add(2);
                 self.state.sp += 1;
-                next_pc = addr;
+                next_pc = ins.nnn;
             }
-            (0x3, _, _, _, kk, _) => {
-                // 3xkk: SE Vx, byte
-                if self.state.v[x] == kk {
+
+            // 3xkk: SE Vx, byte
+            _ if opcode & 0xF000 == 0x3000 => {
+                if self.state.v[x] == ins.kk {
                     next_pc = pc.wrapping_add(4);
                 }
             }
-            (0x4, _, _, _, kk, _) => {
-                // 4xkk: SNE Vx, byte
-                if self.state.v[x] != kk {
+
+            // 4xkk: SNE Vx, byte
+            _ if opcode & 0xF000 == 0x4000 => {
+                if self.state.v[x] != ins.kk {
                     next_pc = pc.wrapping_add(4);
                 }
             }
-            (0x5, _, _, 0x0, _, _) => {
-                // 5xy0: SE Vx, Vy
+
+            // 5xy0: SE Vx, Vy
+            _ if opcode & 0xF00F == 0x5000 => {
                 if self.state.v[x] == self.state.v[y] {
                     next_pc = pc.wrapping_add(4);
                 }
             }
-            (0x6, _, _, _, kk, _) => {
-                // 6xkk: LD Vx, byte
-                self.state.v[x] = kk;
+
+            // 5xy2: Save Vx-Vy to memory (XO-CHIP)
+            _ if opcode & 0xF00F == 0x5002 && self.cfg.xo_chip => {
+                let start = x.min(y);
+                let end = x.max(y);
+                for idx in start..=end {
+                    let offset = (idx - start) as u16;
+                    self.mem_write_u8(self.state.i.wrapping_add(offset), self.state.v[idx], witness.as_deref_mut());
+                }
             }
-            (0x7, _, _, _, kk, _) => {
-                // 7xkk: ADD Vx, byte
-                self.state.v[x] = self.state.v[x].wrapping_add(kk);
+
+            // 5xy3: Load Vx-Vy from memory (XO-CHIP)
+            _ if opcode & 0xF00F == 0x5003 && self.cfg.xo_chip => {
+                let start = x.min(y);
+                let end = x.max(y);
+                for idx in start..=end {
+                    let offset = (idx - start) as u16;
+                    self.state.v[idx] = self.mem_read_u8(self.state.i.wrapping_add(offset), witness.as_deref_mut());
+                }
             }
-            (0x8, _, _, 0x0, _, _) => {
-                // 8xy0: LD Vx, Vy
+
+            // 6xkk: LD Vx, byte
+            _ if opcode & 0xF000 == 0x6000 => {
+                self.state.v[x] = ins.kk;
+            }
+
+            // 7xkk: ADD Vx, byte
+            _ if opcode & 0xF000 == 0x7000 => {
+                self.state.v[x] = self.state.v[x].wrapping_add(ins.kk);
+            }
+
+            // 8xy0: LD Vx, Vy
+            _ if opcode & 0xF00F == 0x8000 => {
                 self.state.v[x] = self.state.v[y];
             }
-            (0x8, _, _, 0x1, _, _) => {
-                // 8xy1: OR Vx, Vy
+
+            // 8xy1: OR Vx, Vy
+            _ if opcode & 0xF00F == 0x8001 => {
                 self.state.v[x] |= self.state.v[y];
             }
-            (0x8, _, _, 0x2, _, _) => {
-                // 8xy2: AND Vx, Vy
+
+            // 8xy2: AND Vx, Vy
+            _ if opcode & 0xF00F == 0x8002 => {
                 self.state.v[x] &= self.state.v[y];
             }
-            (0x8, _, _, 0x3, _, _) => {
-                // 8xy3: XOR Vx, Vy
+
+            // 8xy3: XOR Vx, Vy
+            _ if opcode & 0xF00F == 0x8003 => {
                 self.state.v[x] ^= self.state.v[y];
             }
-            (0x8, _, _, 0x4, _, _) => {
-                // 8xy4: ADD Vx, Vy
+
+            // 8xy4: ADD Vx, Vy
+            _ if opcode & 0xF00F == 0x8004 => {
                 let (res, carry) = self.state.v[x].overflowing_add(self.state.v[y]);
                 self.state.v[x] = res;
                 self.state.v[0xF] = if carry { 1 } else { 0 };
             }
-            (0x8, _, _, 0x5, _, _) => {
-                // 8xy5: SUB Vx, Vy
+
+            // 8xy5: SUB Vx, Vy
+            _ if opcode & 0xF00F == 0x8005 => {
                 let (res, borrow) = self.state.v[x].overflowing_sub(self.state.v[y]);
                 self.state.v[x] = res;
                 self.state.v[0xF] = if borrow { 0 } else { 1 };
             }
-            (0x8, _, _, 0x6, _, _) => {
-                // 8xy6: SHR Vx {, Vy}
+
+            // 8xy6: SHR Vx {, Vy}
+            _ if opcode & 0xF00F == 0x8006 => {
                 let src = if self.cfg.shift_uses_vy { self.state.v[y] } else { self.state.v[x] };
                 self.state.v[0xF] = src & 1;
                 self.state.v[x] = src >> 1;
             }
-            (0x8, _, _, 0x7, _, _) => {
-                // 8xy7: SUBN Vx, Vy
+
+            // 8xy7: SUBN Vx, Vy
+            _ if opcode & 0xF00F == 0x8007 => {
                 let (res, borrow) = self.state.v[y].overflowing_sub(self.state.v[x]);
                 self.state.v[x] = res;
                 self.state.v[0xF] = if borrow { 0 } else { 1 };
             }
-            (0x8, _, _, 0xE, _, _) => {
-                // 8xyE: SHL Vx {, Vy}
+
+            // 8xyE: SHL Vx {, Vy}
+            _ if opcode & 0xF00F == 0x800E => {
                 let src = if self.cfg.shift_uses_vy { self.state.v[y] } else { self.state.v[x] };
                 self.state.v[0xF] = (src >> 7) & 1;
                 self.state.v[x] = src << 1;
             }
-            (0x9, _, _, 0x0, _, _) => {
-                // 9xy0: SNE Vx, Vy
+
+            // 9xy0: SNE Vx, Vy
+            _ if opcode & 0xF00F == 0x9000 => {
                 if self.state.v[x] != self.state.v[y] {
                     next_pc = pc.wrapping_add(4);
                 }
             }
-            (0xA, _, _, _, _, addr) => {
-                // Annn: LD I, addr
-                self.state.i = addr;
+
+            // Annn: LD I, addr
+            _ if opcode & 0xF000 == 0xA000 => {
+                self.state.i = ins.nnn;
             }
-            (0xB, _, _, _, _, addr) => {
-                // Bnnn: JP V0, addr
-                next_pc = addr.wrapping_add(self.state.v[0] as u16);
+
+            // Bnnn: JP V0, addr
+            _ if opcode & 0xF000 == 0xB000 => {
+                next_pc = ins.nnn.wrapping_add(self.state.v[0] as u16);
             }
-            (0xC, _, _, _, kk, _) => {
-                // Cxkk: RND Vx, byte
+
+            // Cxkk: RND Vx, byte
+            _ if opcode & 0xF000 == 0xC000 => {
                 let r = self.rng.next_u8();
                 if let Some(w) = witness.as_deref_mut() {
                     w.rng_byte = Some(r);
                 }
-                self.state.v[x] = r & kk;
+                self.state.v[x] = r & ins.kk;
             }
-            (0xD, _, _, n, _, _) => {
-                // Dxyn: DRW Vx, Vy, nibble
+
+            // Dxyn: DRW Vx, Vy, nibble
+            _ if opcode & 0xF000 == 0xD000 => {
                 let vx = self.state.v[x];
                 let vy = self.state.v[y];
-                let height = n as usize;
-                let mut sprite = Vec::with_capacity(height);
-                for row in 0..height {
-                    let addr = self.state.i.wrapping_add(row as u16);
-                    let b = self.mem_read_u8(addr, witness.as_deref_mut());
-                    sprite.push(b);
-                }
-                let mut toggled = Vec::new();
-                let collision = self.display.draw_sprite(vx, vy, &sprite, &mut toggled);
-                if let Some(w) = witness.as_deref_mut() {
-                    for (px, py) in toggled {
-                        w.record_pixel(px, py);
+                let n = ins.n as usize;
+
+                if n == 0 {
+                    // SUPER-CHIP: 16x16 sprite
+                    let mut sprite = Vec::with_capacity(32);
+                    for row in 0..32 {
+                        let addr = self.state.i.wrapping_add(row as u16);
+                        let b = self.mem_read_u8(addr, witness.as_deref_mut());
+                        sprite.push(b);
                     }
+                    let mut toggled = Vec::new();
+                    let collision = self.display.draw_sprite_16x16(vx, vy, &sprite, &mut toggled);
+                    if let Some(w) = witness.as_deref_mut() {
+                        for (px, py) in toggled {
+                            w.record_pixel(px, py);
+                        }
+                    }
+                    self.state.v[0xF] = if collision { 1 } else { 0 };
+                } else {
+                    // Standard sprite or XO-CHIP multi-plane
+                    let bytes_per_plane = n;
+                    let total_bytes = if self.cfg.xo_chip && self.display.active_planes == 3 {
+                        bytes_per_plane * 2 // Both planes active
+                    } else {
+                        bytes_per_plane
+                    };
+
+                    let mut sprite = Vec::with_capacity(total_bytes);
+                    for row in 0..total_bytes {
+                        let addr = self.state.i.wrapping_add(row as u16);
+                        let b = self.mem_read_u8(addr, witness.as_deref_mut());
+                        sprite.push(b);
+                    }
+
+                    let mut toggled = Vec::new();
+                    let collision = if self.cfg.xo_chip && self.display.active_planes == 3 {
+                        self.display.draw_sprite_xochip(vx, vy, &sprite, n, &mut toggled)
+                    } else {
+                        self.display.draw_sprite(vx, vy, &sprite, &mut toggled)
+                    };
+
+                    if let Some(w) = witness.as_deref_mut() {
+                        for (px, py) in toggled {
+                            w.record_pixel(px, py);
+                        }
+                    }
+                    self.state.v[0xF] = if collision { 1 } else { 0 };
                 }
-                self.state.v[0xF] = if collision { 1 } else { 0 };
             }
-            (0xE, _, 0x9, 0xE, _, _) => {
-                // Ex9E: SKP Vx
+
+            // Ex9E: SKP Vx
+            _ if opcode & 0xF0FF == 0xE09E => {
                 let key = (self.state.v[x] & 0xF) as usize;
                 if self.keys[key] {
                     next_pc = pc.wrapping_add(4);
                 }
             }
-            (0xE, _, 0xA, 0x1, _, _) => {
-                // ExA1: SKNP Vx
+
+            // ExA1: SKNP Vx
+            _ if opcode & 0xF0FF == 0xE0A1 => {
                 let key = (self.state.v[x] & 0xF) as usize;
                 if !self.keys[key] {
                     next_pc = pc.wrapping_add(4);
                 }
             }
-            (0xF, _, 0x0, 0x7, _, _) => {
-                // Fx07: LD Vx, DT
+
+            // F000: i := long NNNN (XO-CHIP) - read next word as 16-bit address
+            0xF000 if self.cfg.xo_chip => {
+                let addr_hi = self.mem_read_u8(pc.wrapping_add(2), witness.as_deref_mut());
+                let addr_lo = self.mem_read_u8(pc.wrapping_add(3), witness.as_deref_mut());
+                self.state.i = ((addr_hi as u16) << 8) | (addr_lo as u16);
+                next_pc = pc.wrapping_add(4); // Skip 4 bytes (opcode + address)
+            }
+
+            // FN01: plane N (XO-CHIP)
+            _ if opcode & 0xF0FF == 0xF001 && self.cfg.xo_chip => {
+                let n = ((opcode >> 8) & 0x0F) as u8;
+                self.display.set_plane(n);
+            }
+
+            // F002: audio (XO-CHIP) - load 16 bytes to audio pattern buffer
+            // We don't implement audio, just skip the data
+            0xF002 if self.cfg.xo_chip => {
+                // Read 16 bytes from memory at I (for witness)
+                for offset in 0..16u16 {
+                    self.mem_read_u8(self.state.i.wrapping_add(offset), witness.as_deref_mut());
+                }
+            }
+
+            // Fx07: LD Vx, DT
+            _ if opcode & 0xF0FF == 0xF007 => {
                 self.state.v[x] = self.state.dt;
             }
-            (0xF, _, 0x0, 0xA, _, _) => {
-                // Fx0A: LD Vx, K (wait for key)
+
+            // Fx0A: LD Vx, K (wait for key)
+            _ if opcode & 0xF0FF == 0xF00A => {
                 if let Some((idx, _)) = self.keys.iter().enumerate().find(|(_, &p)| p) {
                     self.state.v[x] = idx as u8;
                     if let Some(w) = witness.as_deref_mut() {
                         w.key_consumed = Some(idx as u8);
                     }
                 } else {
-                    // Block: do not advance pc.
-                    next_pc = pc;
+                    next_pc = pc; // Block
                 }
             }
-            (0xF, _, 0x1, 0x5, _, _) => {
-                // Fx15: LD DT, Vx
+
+            // Fx15: LD DT, Vx
+            _ if opcode & 0xF0FF == 0xF015 => {
                 self.state.dt = self.state.v[x];
             }
-            (0xF, _, 0x1, 0x8, _, _) => {
-                // Fx18: LD ST, Vx
+
+            // Fx18: LD ST, Vx
+            _ if opcode & 0xF0FF == 0xF018 => {
                 self.state.st = self.state.v[x];
             }
-            (0xF, _, 0x1, 0xE, _, _) => {
-                // Fx1E: ADD I, Vx
+
+            // Fx1E: ADD I, Vx
+            _ if opcode & 0xF0FF == 0xF01E => {
                 let vx = self.state.v[x] as u16;
                 if self.cfg.set_vf_on_i_overflow {
-                    // Some interpreters set VF if I overflows beyond 0x0FFF.
                     let sum = self.state.i as u32 + vx as u32;
                     self.state.v[0xF] = if sum > 0x0FFF { 1 } else { 0 };
                 }
                 self.state.i = self.state.i.wrapping_add(vx);
             }
-            (0xF, _, 0x2, 0x9, _, _) => {
-                // Fx29: LD F, Vx
+
+            // Fx29: LD F, Vx (small 5-byte font)
+            _ if opcode & 0xF0FF == 0xF029 => {
                 let vx = (self.state.v[x] & 0xF) as u16;
                 self.state.i = FONT_START + vx * 5;
             }
-            (0xF, _, 0x3, 0x3, _, _) => {
-                // Fx33: LD B, Vx
+
+            // Fx30: LD HF, Vx (large 10-byte font, SUPER-CHIP)
+            _ if opcode & 0xF0FF == 0xF030 => {
+                let vx = (self.state.v[x] & 0xF) as u16;
+                self.state.i = LARGE_FONT_START + vx * 10;
+            }
+
+            // Fx33: LD B, Vx
+            _ if opcode & 0xF0FF == 0xF033 => {
                 let vx = self.state.v[x];
                 let hundreds = vx / 100;
                 let tens = (vx / 10) % 10;
@@ -350,8 +522,14 @@ impl Chip8 {
                 self.mem_write_u8(i.wrapping_add(1), tens, witness.as_deref_mut());
                 self.mem_write_u8(i.wrapping_add(2), ones, witness.as_deref_mut());
             }
-            (0xF, _, 0x5, 0x5, _, _) => {
-                // Fx55: LD [I], V0..Vx
+
+            // Fx3A: pitch := Vx (XO-CHIP audio pitch)
+            _ if opcode & 0xF0FF == 0xF03A && self.cfg.xo_chip => {
+                // Audio pitch - we don't implement audio, just accept the instruction
+            }
+
+            // Fx55: LD [I], V0..Vx
+            _ if opcode & 0xF0FF == 0xF055 => {
                 let i = self.state.i;
                 for idx in 0..=ins.x as u16 {
                     let val = self.state.v[idx as usize];
@@ -361,8 +539,9 @@ impl Chip8 {
                     self.state.i = self.state.i.wrapping_add(ins.x as u16 + 1);
                 }
             }
-            (0xF, _, 0x6, 0x5, _, _) => {
-                // Fx65: LD V0..Vx, [I]
+
+            // Fx65: LD V0..Vx, [I]
+            _ if opcode & 0xF0FF == 0xF065 => {
                 let i = self.state.i;
                 for idx in 0..=ins.x as u16 {
                     let addr = i.wrapping_add(idx);
@@ -373,15 +552,26 @@ impl Chip8 {
                     self.state.i = self.state.i.wrapping_add(ins.x as u16 + 1);
                 }
             }
+
+            // Fx75: Save V0-Vx to flag registers (SUPER-CHIP) - not commonly used
+            _ if opcode & 0xF0FF == 0xF075 => {
+                // Ignore - flag registers not implemented
+            }
+
+            // Fx85: Load V0-Vx from flag registers (SUPER-CHIP) - not commonly used
+            _ if opcode & 0xF0FF == 0xF085 => {
+                // Ignore - flag registers not implemented
+            }
+
             _ => {
-                return Err(format!("Unknown or unimplemented opcode 0x{opcode:04X} at PC=0x{pc:04X}"));
+                return Err(format!("Unknown opcode 0x{opcode:04X} at PC=0x{pc:04X}"));
             }
         }
 
-        // Update pc.
+        // Update pc
         self.state.pc = next_pc;
 
-        // Timer tick.
+        // Timer tick
         let do_tick = match self.cfg.timer_tick_policy {
             TimerTickPolicy::Explicit => timer_tick,
             TimerTickPolicy::EveryInstruction => true,
@@ -390,8 +580,7 @@ impl Chip8 {
             self.tick_timers();
         }
 
-        // Determine outcome.
-        // (Fx0A blocks by leaving pc unchanged.)
+        // Check for wait-for-key blocking
         if opcode & 0xF0FF == 0xF00A && self.state.pc == pc {
             return Ok(StepOutcome::WaitForKey);
         }
@@ -399,7 +588,7 @@ impl Chip8 {
         Ok(StepOutcome::Continue)
     }
 
-    /// Convenience: run up to `max_steps` (or until Halt) and return the number of executed steps.
+    /// Convenience: run up to `max_steps` (or until Halt).
     pub fn run(&mut self, max_steps: usize) -> Result<usize, String> {
         for step in 0..max_steps {
             match self.step(false, None)? {

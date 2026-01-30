@@ -1,8 +1,19 @@
-//! CHIP-8 memory (4KiB).
+//! CHIP-8 memory (4KiB standard, 64KiB XO-CHIP).
 
-pub const MEM_SIZE: usize = 4096;
+/// Standard CHIP-8 memory size (4KB).
+pub const MEM_SIZE_STANDARD: usize = 4096;
+
+/// XO-CHIP memory size (64KB).
+pub const MEM_SIZE_XOCHIP: usize = 65536;
+
+/// Program start address (always 0x200).
 pub const PROGRAM_START: u16 = 0x200;
+
+/// Standard font start address.
 pub const FONT_START: u16 = 0x050;
+
+/// Large font start address (SUPER-CHIP/XO-CHIP).
+pub const LARGE_FONT_START: u16 = 0x0A0;
 
 /// Standard CHIP-8 font set (16 chars × 5 bytes), typically loaded at 0x050.
 pub const FONT_SET: [u8; 80] = [
@@ -24,27 +35,87 @@ pub const FONT_SET: [u8; 80] = [
     0xF0, 0x80, 0xF0, 0x80, 0x80, // F
 ];
 
+/// Large 8x10 font set for SUPER-CHIP/XO-CHIP (16 chars × 10 bytes).
+pub const LARGE_FONT_SET: [u8; 160] = [
+    // 0
+    0x3C, 0x7E, 0xE7, 0xC3, 0xC3, 0xC3, 0xC3, 0xE7, 0x7E, 0x3C,
+    // 1
+    0x18, 0x38, 0x58, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x3C,
+    // 2
+    0x3E, 0x7F, 0xC3, 0x06, 0x0C, 0x18, 0x30, 0x60, 0xFF, 0xFF,
+    // 3
+    0x3C, 0x7E, 0xC3, 0x03, 0x0E, 0x0E, 0x03, 0xC3, 0x7E, 0x3C,
+    // 4
+    0x06, 0x0E, 0x1E, 0x36, 0x66, 0xC6, 0xFF, 0xFF, 0x06, 0x06,
+    // 5
+    0xFF, 0xFF, 0xC0, 0xC0, 0xFC, 0xFE, 0x03, 0xC3, 0x7E, 0x3C,
+    // 6
+    0x3E, 0x7C, 0xC0, 0xC0, 0xFC, 0xFE, 0xC3, 0xC3, 0x7E, 0x3C,
+    // 7
+    0xFF, 0xFF, 0x03, 0x06, 0x0C, 0x18, 0x30, 0x60, 0x60, 0x60,
+    // 8
+    0x3C, 0x7E, 0xC3, 0xC3, 0x7E, 0x7E, 0xC3, 0xC3, 0x7E, 0x3C,
+    // 9
+    0x3C, 0x7E, 0xC3, 0xC3, 0x7F, 0x3F, 0x03, 0x03, 0x3E, 0x7C,
+    // A
+    0x18, 0x3C, 0x66, 0xC3, 0xC3, 0xFF, 0xFF, 0xC3, 0xC3, 0xC3,
+    // B
+    0xFC, 0xFE, 0xC3, 0xC3, 0xFC, 0xFC, 0xC3, 0xC3, 0xFE, 0xFC,
+    // C
+    0x3C, 0x7E, 0xC3, 0xC0, 0xC0, 0xC0, 0xC0, 0xC3, 0x7E, 0x3C,
+    // D
+    0xFC, 0xFE, 0xC3, 0xC3, 0xC3, 0xC3, 0xC3, 0xC3, 0xFE, 0xFC,
+    // E
+    0xFF, 0xFF, 0xC0, 0xC0, 0xFC, 0xFC, 0xC0, 0xC0, 0xFF, 0xFF,
+    // F
+    0xFF, 0xFF, 0xC0, 0xC0, 0xFC, 0xFC, 0xC0, 0xC0, 0xC0, 0xC0,
+];
+
 #[derive(Clone, Debug)]
 pub struct Memory {
-    bytes: [u8; MEM_SIZE],
+    bytes: Vec<u8>,
 }
 
 impl Default for Memory {
     fn default() -> Self {
-        Self { bytes: [0u8; MEM_SIZE] }
+        Self::new(MEM_SIZE_STANDARD)
     }
 }
 
 impl Memory {
+    /// Create a new memory with the given size.
+    pub fn new(size: usize) -> Self {
+        Self { bytes: vec![0u8; size] }
+    }
+
+    /// Create a new XO-CHIP memory (64KB).
+    pub fn new_xochip() -> Self {
+        Self::new(MEM_SIZE_XOCHIP)
+    }
+
+    /// Get memory size.
+    pub fn size(&self) -> usize {
+        self.bytes.len()
+    }
+
+    /// Load the standard 5-byte font set at FONT_START.
     pub fn load_font_set(&mut self) {
         let start = FONT_START as usize;
         self.bytes[start..start + FONT_SET.len()].copy_from_slice(&FONT_SET);
     }
 
+    /// Load the large 10-byte font set at LARGE_FONT_START (for SUPER-CHIP/XO-CHIP).
+    pub fn load_large_font_set(&mut self) {
+        let start = LARGE_FONT_START as usize;
+        self.bytes[start..start + LARGE_FONT_SET.len()].copy_from_slice(&LARGE_FONT_SET);
+    }
+
+    /// Load a ROM at PROGRAM_START.
     pub fn load_rom(&mut self, rom: &[u8]) {
         let start = PROGRAM_START as usize;
         let end = start + rom.len();
-        assert!(end <= MEM_SIZE, "ROM too large");
+        let max_size = self.bytes.len() - start;
+        assert!(rom.len() <= max_size, "ROM too large: {} bytes (max {})", rom.len(), max_size);
         self.bytes[start..end].copy_from_slice(rom);
     }
 
@@ -65,7 +136,11 @@ impl Memory {
         (hi << 8) | lo
     }
 
-    pub fn bytes(&self) -> &[u8; MEM_SIZE] {
+    /// Get a reference to the memory bytes.
+    pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
 }
+
+// Backward compatibility: expose standard MEM_SIZE
+pub const MEM_SIZE: usize = MEM_SIZE_STANDARD;
