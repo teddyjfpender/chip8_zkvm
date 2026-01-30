@@ -181,11 +181,13 @@ impl Display {
     }
 
     /// Set hi-res mode (128x64).
+    /// Per SUPER-CHIP/XO-CHIP spec, enabling hi-res (00FF) always clears the display.
+    /// Disabling hi-res (00FE) also clears the display.
     pub fn set_hires(&mut self, hires: bool) {
-        if self.hires != hires {
-            self.hires = hires;
-            self.clear_all();
-        }
+        // Always clear when mode instruction is executed, not just on mode change.
+        // Many games (like t8nks) rely on 00FF clearing the display even when already in hi-res.
+        self.hires = hires;
+        self.clear_all();
     }
 
     /// Select active drawing planes (XO-CHIP).
@@ -445,8 +447,12 @@ impl Display {
         collision
     }
 
-    /// Draw sprite for XO-CHIP with both planes active.
+    /// Draw sprite for XO-CHIP with split/planar format.
     /// Split format: first N bytes = plane 0, next N bytes = plane 1.
+    /// NOTE: This is NOT used for regular sprites (n=1-15) - those use draw_sprite
+    /// which draws the same data to all active planes. Split format is only for
+    /// 16x16 sprites (use draw_sprite_16x16_xochip instead).
+    #[allow(dead_code)]
     pub fn draw_sprite_xochip(
         &mut self,
         x: u8,

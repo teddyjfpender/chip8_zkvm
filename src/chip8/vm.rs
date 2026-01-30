@@ -414,27 +414,19 @@ impl Chip8 {
                     }
                     self.state.v[0xF] = if collision { 1 } else { 0 };
                 } else {
-                    // Standard sprite or XO-CHIP multi-plane
-                    let bytes_per_plane = n;
-                    let total_bytes = if self.cfg.xo_chip && self.display.active_planes == 3 {
-                        bytes_per_plane * 2 // Both planes active
-                    } else {
-                        bytes_per_plane
-                    };
-
-                    let mut sprite = Vec::with_capacity(total_bytes);
-                    for row in 0..total_bytes {
+                    // Standard sprite (n=1-15)
+                    // For XO-CHIP: the SAME sprite data is drawn to ALL active planes
+                    // (split/planar format is ONLY for 16x16 sprites)
+                    let mut sprite = Vec::with_capacity(n);
+                    for row in 0..n {
                         let addr = self.state.i.wrapping_add(row as u16);
                         let b = self.mem_read_u8(addr, witness.as_deref_mut());
                         sprite.push(b);
                     }
 
                     let mut toggled = Vec::new();
-                    let collision = if self.cfg.xo_chip && self.display.active_planes == 3 {
-                        self.display.draw_sprite_xochip(vx, vy, &sprite, n, &mut toggled)
-                    } else {
-                        self.display.draw_sprite(vx, vy, &sprite, &mut toggled)
-                    };
+                    // draw_sprite already handles drawing to all active planes
+                    let collision = self.display.draw_sprite(vx, vy, &sprite, &mut toggled);
 
                     if let Some(w) = witness.as_deref_mut() {
                         for (px, py) in toggled {

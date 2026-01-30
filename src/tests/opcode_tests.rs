@@ -824,3 +824,67 @@ fn test_fn01_plane_single() {
     step(&mut vm);
     assert_eq!(vm.display.active_planes, 1);
 }
+
+// ============================================================================
+// XO-CHIP multi-plane collision detection
+// ============================================================================
+
+#[test]
+fn test_xochip_multiplane_collision() {
+    // Critical test: When drawing with planes=3 (both), collision should be
+    // detected against content on EITHER plane.
+    // This tests the t8nks projectile bug where projectiles passed through terrain.
+    let mut vm = vm_with_program(&[
+        // Draw terrain on plane 1 only
+        0xF2, 0x01,  // 0x200: Set plane to 2 (plane 1 only)
+        0xA2, 0x1A,  // 0x202: LD I, 0x21A (terrain sprite)
+        0x60, 0x04,  // 0x204: LD V0, 4 (x position)
+        0x61, 0x04,  // 0x206: LD V1, 4 (y position)
+        0xD0, 0x11,  // 0x208: DRW V0, V1, 1 (draw terrain)
+
+        // Draw projectile with both planes
+        0xF3, 0x01,  // 0x20A: Set plane to 3 (both planes)
+        0xA2, 0x1B,  // 0x20C: LD I, 0x21B (projectile sprite)
+        0x60, 0x04,  // 0x20E: LD V0, 4 (same x)
+        0x61, 0x04,  // 0x210: LD V1, 4 (same y)
+        0xD0, 0x11,  // 0x212: DRW V0, V1, 1 (draw projectile - should collide!)
+
+        // Padding
+        0x00, 0x00,  // 0x214
+        0x00, 0x00,  // 0x216
+        0x00, 0x00,  // 0x218
+
+        // Sprite data
+        0xFF,        // 0x21A: terrain sprite (8 pixels on)
+        0x80,        // 0x21B: projectile sprite (1 pixel on, leftmost)
+    ], true);
+
+    // Draw terrain on plane 1
+    for _ in 0..5 { step(&mut vm); }
+    assert_eq!(vm.state.v[0xF], 0); // No collision (empty display)
+
+    // Draw projectile with both planes - should collide with terrain on plane 1
+    for _ in 0..5 { step(&mut vm); }
+    assert_eq!(vm.state.v[0xF], 1, "Projectile should collide with terrain on plane 1");
+}
+
+#[test]
+fn test_xochip_multiplane_same_data_both_planes() {
+    // Verify that regular sprites (n=1-15) draw the SAME data to both planes
+    // (NOT split/planar format which is only for 16x16 sprites)
+    let mut vm = vm_with_program(&[
+        0xF3, 0x01,  // Set plane to 3 (both planes)
+        0xA2, 0x0A,  // LD I, 0x20A (sprite location)
+        0x60, 0x00,  // LD V0, 0
+        0x61, 0x00,  // LD V1, 0
+        0xD0, 0x11,  // DRW V0, V1, 1 (draw 1-byte sprite to both planes)
+        0x80,        // Sprite data: 0x80 (leftmost pixel on)
+    ], true);
+
+    for _ in 0..5 { step(&mut vm); }
+
+    // The same pixel should be set on BOTH planes
+    // get_pixel returns: 0=off, 1=plane0, 2=plane1, 3=both
+    assert_eq!(vm.display.get_pixel(0, 0), 3, "Pixel should be on in both planes");
+    assert_eq!(vm.display.get_pixel(1, 0), 0, "Adjacent pixel should be off");
+}

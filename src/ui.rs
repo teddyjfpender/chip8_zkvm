@@ -166,9 +166,12 @@ pub fn play_game(vm: &mut Chip8, config: PlayConfig) -> Result<GameSession, Stri
                 Ok(StepOutcome::Continue) => {
                     if config.debug {
                         // Print every instruction for first 50 steps, then every 500th
-                        // Also print all DRW instructions (Dxyn)
+                        // Also print all DRW instructions (Dxyn), CLS (00E0), and mode changes
                         let is_draw = (opcode & 0xF000) == 0xD000;
                         let is_plane = (opcode & 0xF0FF) == 0xF001;
+                        let is_cls = opcode == 0x00E0;
+                        let is_hires = opcode == 0x00FF;
+                        let is_lores = opcode == 0x00FE;
                         let is_detailed = step < detailed_log_until;
 
                         // If we just drew a 1-pixel projectile (Dxy1), log next 100 instructions
@@ -177,11 +180,20 @@ pub fn play_game(vm: &mut Chip8, config: PlayConfig) -> Result<GameSession, Stri
                             eprintln!("[{:6}] >>> PROJECTILE DRAW - enabling detailed log for next 100 steps", step);
                         }
 
-                        if step < 50 || step % 500 == 0 || is_draw || is_plane || is_detailed {
+                        if step < 50 || step % 500 == 0 || is_draw || is_plane || is_cls || is_hires || is_lores || is_detailed {
                             let extra = if is_draw {
-                                format!(" planes={} VF={}", vm.display.active_planes, vm.state.v[0xF])
+                                // Show coordinates for draw instructions (Vx, Vy from Dxyn)
+                                let x_reg = ((opcode >> 8) & 0x0F) as usize;
+                                let y_reg = ((opcode >> 4) & 0x0F) as usize;
+                                let vx = vm.state.v[x_reg];
+                                let vy = vm.state.v[y_reg];
+                                format!(" @({},{}) planes={} VF={}", vx, vy, vm.display.active_planes, vm.state.v[0xF])
                             } else if is_plane {
                                 format!(" -> plane {}", (opcode >> 8) & 0x0F)
+                            } else if is_cls {
+                                format!(" CLS (clearing planes={})", vm.display.active_planes)
+                            } else if is_hires || is_lores {
+                                format!(" MODE={}", if is_hires { "HIRES" } else { "LORES" })
                             } else if is_detailed {
                                 // Show key registers during detailed logging
                                 format!(" V0-VF=[{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X}]",
