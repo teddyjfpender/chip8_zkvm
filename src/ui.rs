@@ -165,10 +165,20 @@ pub fn play_game(vm: &mut Chip8, config: PlayConfig) -> Result<GameSession, Stri
                 Ok(StepOutcome::Continue) => {
                     if config.debug {
                         // Print every instruction for first 50 steps, then every 500th
-                        if step < 50 || step % 500 == 0 {
+                        // Also print all DRW instructions (Dxyn)
+                        let is_draw = (opcode & 0xF000) == 0xD000;
+                        let is_plane = (opcode & 0xF0FF) == 0xF001;
+                        if step < 50 || step % 500 == 0 || is_draw || is_plane {
                             eprintln!(
-                                "[{:6}] PC={:04X} OP={:04X} DT={:02X} ST={:02X} I={:04X}",
-                                step, pc_before, opcode, dt_before, vm.state.st, vm.state.i
+                                "[{:6}] PC={:04X} OP={:04X} DT={:02X} ST={:02X} I={:04X}{}",
+                                step, pc_before, opcode, dt_before, vm.state.st, vm.state.i,
+                                if is_draw {
+                                    format!(" planes={} VF={}", vm.display.active_planes, vm.state.v[0xF])
+                                } else if is_plane {
+                                    format!(" -> plane {}", (opcode >> 8) & 0x0F)
+                                } else {
+                                    String::new()
+                                }
                             );
                         }
                     }
