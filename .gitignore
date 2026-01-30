@@ -1,2 +1,16 @@
 .DS_Store
 target
+
+# Generated files
+proof.bin
+*.proof
+
+# Generated ROMs (keep original t8nks.ch8)
+roms/t8nks/t8nks_infinite*.ch8
+roms/t8nks/t8nks_random*.ch8
+roms/t8nks/t8nks_custom*.ch8
+roms/t8nks/batch_*.ch8
+
+# Python cache
+__pycache__/
+*.pyc
