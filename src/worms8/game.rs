@@ -84,6 +84,71 @@ pub const RETREAT_TIME: u16 = 5 * 60; // 5 seconds
 /// Time to watch projectiles resolve.
 pub const RESOLVE_TIME: u16 = 10 * 60; // 10 seconds
 
+/// Ammunition tracking per team.
+#[derive(Clone, Debug)]
+pub struct TeamAmmo {
+    /// Ammo count per weapon type. None = unlimited.
+    ammo: [Option<u8>; 10],
+}
+
+impl Default for TeamAmmo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TeamAmmo {
+    /// Create new ammo with Worms-style defaults.
+    pub fn new() -> Self {
+        Self {
+            ammo: [
+                None,       // Bazooka - unlimited
+                Some(5),    // Grenade - 5
+                Some(2),    // Dynamite - 2
+                Some(2),    // ClusterBomb - 2
+                Some(3),    // Shotgun - 3
+                Some(2),    // Uzi - 2
+                Some(1),    // AirStrike - 1
+                Some(3),    // Blowtorch - 3
+                Some(2),    // Drill - 2
+                Some(2),    // Teleport - 2
+            ],
+        }
+    }
+
+    /// Get ammo count for weapon. None = unlimited.
+    pub fn get(&self, weapon: WeaponType) -> Option<u8> {
+        self.ammo[weapon as usize]
+    }
+
+    /// Check if weapon can be fired (has ammo).
+    pub fn can_fire(&self, weapon: WeaponType) -> bool {
+        match self.ammo[weapon as usize] {
+            None => true,
+            Some(count) => count > 0,
+        }
+    }
+
+    /// Use one ammo for the weapon. Returns false if no ammo.
+    pub fn use_ammo(&mut self, weapon: WeaponType) -> bool {
+        match &mut self.ammo[weapon as usize] {
+            None => true,
+            Some(count) if *count > 0 => {
+                *count -= 1;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Add ammo for a weapon (e.g., from crate pickup).
+    pub fn add_ammo(&mut self, weapon: WeaponType, amount: u8) {
+        if let Some(count) = &mut self.ammo[weapon as usize] {
+            *count = count.saturating_add(amount);
+        }
+    }
+}
+
 /// Game state phases.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
 pub enum GamePhase {
@@ -206,6 +271,8 @@ pub struct Game {
     pub seed: u32,
     /// Turn counter.
     pub turn_number: u32,
+    /// Ammunition per team (indexed by team number).
+    pub team_ammo: Vec<TeamAmmo>,
 }
 
 impl Game {
@@ -233,6 +300,9 @@ impl Game {
         let mut projectiles = ProjectileManager::new();
         projectiles.randomize_wind(&mut || Self::next_rng(&mut rng_state, 0, u32::MAX));
 
+        // Initialize ammo for each team
+        let team_ammo = (0..num_teams).map(|_| TeamAmmo::new()).collect();
+
         Self {
             phase: GamePhase::Setup,
             terrain,
@@ -248,6 +318,7 @@ impl Game {
             winner: None,
             seed,
             turn_number: 0,
+            team_ammo,
         }
     }
 
@@ -277,6 +348,27 @@ impl Game {
         self.worms.worms.iter_mut()
             .filter(|w| w.team == team && w.is_alive())
             .nth(idx)
+    }
+
+    /// Get ammo count for current team's selected weapon.
+    /// Returns None for unlimited ammo, Some(count) otherwise.
+    pub fn current_weapon_ammo(&self) -> Option<u8> {
+        let team_idx = self.current_team as usize;
+        if team_idx < self.team_ammo.len() {
+            self.team_ammo[team_idx].get(self.selected_weapon)
+        } else {
+            None
+        }
+    }
+
+    /// Check if current team can fire the selected weapon.
+    pub fn can_fire_weapon(&self) -> bool {
+        let team_idx = self.current_team as usize;
+        if team_idx < self.team_ammo.len() {
+            self.team_ammo[team_idx].can_fire(self.selected_weapon)
+        } else {
+            true
+        }
     }
 
     /// Start the game.
@@ -387,6 +479,17 @@ impl Game {
 
     /// Fire the selected weapon.
     fn fire_weapon(&mut self) {
+        // Check ammo first
+        let team_idx = self.current_team as usize;
+        if team_idx < self.team_ammo.len() {
+            if !self.team_ammo[team_idx].can_fire(self.selected_weapon) {
+                // No ammo - can't fire
+                return;
+            }
+            // Consume ammo
+            self.team_ammo[team_idx].use_ammo(self.selected_weapon);
+        }
+
         // Get worm info before borrowing self mutably
         let worm_info = self.active_worm().map(|w| {
             (w.x, w.y, w.muzzle_position(), w.aim_angle, w.team, w.facing)
@@ -441,9 +544,9 @@ impl Game {
                     self.phase = GamePhase::Resolving;
                 }
 
-                // Blowtorch - dig horizontally
+                // Blowtorch - dig horizontally (power controls length)
                 WeaponType::Blowtorch => {
-                    let dig_length = 50; // How far to dig
+                    let dig_length = 20 + (self.fire_power as i16 / 2); // 20-70 pixels based on power
                     let dig_height = 10; // Tunnel height
                     let dir = facing.dx();
 
@@ -460,9 +563,9 @@ impl Game {
                     self.phase = GamePhase::Resolving;
                 }
 
-                // Drill - dig downward
+                // Drill - dig downward (power controls depth)
                 WeaponType::Drill => {
-                    let dig_depth = 50;
+                    let dig_depth = 15 + (self.fire_power as i16 / 2); // 15-65 pixels based on power
                     let dig_width = 8;
 
                     for dy in 0..dig_depth {

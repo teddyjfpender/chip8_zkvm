@@ -449,6 +449,23 @@ pub struct ExplosionResult {
     pub terrain_destroyed: usize,
 }
 
+/// Visual tracer for hitscan weapons.
+#[derive(Clone, Debug)]
+pub struct Tracer {
+    /// Start X position.
+    pub x1: i16,
+    /// Start Y position.
+    pub y1: i16,
+    /// End X position.
+    pub x2: i16,
+    /// End Y position.
+    pub y2: i16,
+    /// Frames remaining to display.
+    pub ttl: u8,
+    /// Weapon type for coloring.
+    pub weapon: WeaponType,
+}
+
 /// Manages all active projectiles.
 #[derive(Clone, Debug, Default)]
 pub struct ProjectileManager {
@@ -458,6 +475,8 @@ pub struct ProjectileManager {
     pub wind: i16,
     /// Pending explosions for this frame.
     pub explosions: Vec<ExplosionResult>,
+    /// Active tracers for hitscan weapons.
+    pub tracers: Vec<Tracer>,
 }
 
 impl ProjectileManager {
@@ -476,6 +495,7 @@ impl ProjectileManager {
 
     /// Fire a hitscan weapon (instant).
     /// Shotgun fires 2 shots with spread, Uzi fires 10 shots with more spread.
+    /// Creates visual tracers for each shot.
     pub fn fire_hitscan(&mut self, x: i16, y: i16, angle: u8, weapon: WeaponType, terrain: &mut Terrain, worms: &mut WormTeams) {
         let shot_count = weapon.shot_count();
         let spread = match weapon {
@@ -502,10 +522,14 @@ impl ProjectileManager {
             // Ray march to find hit point
             let mut dist = 0.0f32;
             let max_dist = 200.0;
+            let mut end_x = x;
+            let mut end_y = y;
 
             while dist < max_dist {
                 let px = x + (dx * dist) as i16;
                 let py = y + (dy * dist) as i16;
+                end_x = px;
+                end_y = py;
 
                 if px < 0 || py < 0 || px >= terrain.width as i16 || py >= terrain.height as i16 {
                     break;
@@ -536,10 +560,24 @@ impl ProjectileManager {
 
                 dist += 1.0;
             }
+
+            // Add visual tracer
+            self.tracers.push(Tracer {
+                x1: x,
+                y1: y,
+                x2: end_x,
+                y2: end_y,
+                ttl: match weapon {
+                    WeaponType::Shotgun => 8,  // Shotgun tracers last 8 frames
+                    WeaponType::Uzi => 4,      // Uzi tracers last 4 frames (rapid fire look)
+                    _ => 6,
+                },
+                weapon,
+            });
         }
     }
 
-    /// Update all projectiles.
+    /// Update all projectiles and tracers.
     pub fn update(&mut self, terrain: &mut Terrain, worms: &mut WormTeams) {
         self.explosions.clear();
 
@@ -552,11 +590,18 @@ impl ProjectileManager {
 
         // Remove inactive projectiles
         self.projectiles.retain(|p| p.active);
+
+        // Update tracers (decrement TTL)
+        for tracer in &mut self.tracers {
+            tracer.ttl = tracer.ttl.saturating_sub(1);
+        }
+        // Remove expired tracers
+        self.tracers.retain(|t| t.ttl > 0);
     }
 
-    /// Check if any projectiles are active.
+    /// Check if any projectiles or tracers are active.
     pub fn has_active(&self) -> bool {
-        !self.projectiles.is_empty()
+        !self.projectiles.is_empty() || !self.tracers.is_empty()
     }
 
     /// Set wind for the turn.

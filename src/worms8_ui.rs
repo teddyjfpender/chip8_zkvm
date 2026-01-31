@@ -541,8 +541,50 @@ fn render_worms(game: &Game, display: &mut Display) {
     }
 }
 
-/// Render projectiles.
+/// Render projectiles and tracers.
 fn render_projectiles(game: &Game, display: &mut Display) {
+    // Render tracers (hitscan weapon trails)
+    for tracer in &game.projectiles.tracers {
+        let color = match tracer.weapon {
+            WeaponType::Shotgun => 14, // Yellow for shotgun
+            WeaponType::Uzi => 15,     // White for uzi
+            _ => 15,
+        };
+
+        // Draw line from start to end using Bresenham
+        let mut x = tracer.x1 as i32;
+        let mut y = tracer.y1 as i32;
+        let x2 = tracer.x2 as i32;
+        let y2 = tracer.y2 as i32;
+
+        let dx = (x2 - x).abs();
+        let dy = -(y2 - y).abs();
+        let sx = if x < x2 { 1 } else { -1 };
+        let sy = if y < y2 { 1 } else { -1 };
+        let mut err = dx + dy;
+
+        loop {
+            if x >= 0 && y >= 0 && (x as usize) < WIDTH && (y as usize) < HEIGHT {
+                display.set_pixel(x as u16, y as u16, color);
+            }
+
+            if x == x2 && y == y2 {
+                break;
+            }
+
+            let e2 = 2 * err;
+            if e2 >= dy {
+                err += dy;
+                x += sx;
+            }
+            if e2 <= dx {
+                err += dx;
+                y += sy;
+            }
+        }
+    }
+
+    // Render projectiles
     for proj in &game.projectiles.projectiles {
         if !proj.active {
             continue;
@@ -695,8 +737,17 @@ fn render_ui(game: &Game, display: &mut Display) {
         }
     }
 
-    // Weapon name
-    draw_text(display, 12, row1_y, weapon_name(game.selected_weapon), 15);
+    // Weapon name with ammo count
+    let weapon_str = weapon_name(game.selected_weapon);
+    let name_end = draw_text(display, 12, row1_y, weapon_str, 15);
+
+    // Show ammo count (or infinity symbol for unlimited)
+    let ammo_str = match game.current_weapon_ammo() {
+        None => " INF".to_string(),
+        Some(count) => format!(" x{}", count),
+    };
+    let ammo_color = if game.can_fire_weapon() { 15 } else { 4 }; // White or dark red if empty
+    draw_text(display, name_end + 2, row1_y, &ammo_str, ammo_color);
 
     // Navigation hints
     draw_text(display, 12, row2_y, "<TAB  BKSP>", 8);

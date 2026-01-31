@@ -332,12 +332,12 @@ impl Worm {
     }
 
     /// Adjust aim angle.
+    /// Allows full 180-degree arc: 0 (forward) through 64 (up) through 128 (backward)
+    /// and 0 (forward) through 192 (down) through 128 (backward).
     pub fn adjust_aim(&mut self, delta: i8) {
-        self.aim_angle = self.aim_angle.wrapping_add(delta as u8);
-        // Clamp to upper hemisphere (0-128 for up-ish angles)
-        if self.aim_angle > 128 && self.aim_angle < 192 {
-            self.aim_angle = 128;
-        }
+        let new_angle = (self.aim_angle as i16 + delta as i16).rem_euclid(256) as u8;
+        self.aim_angle = new_angle;
+        // No clamping - allow full 360 degree aiming
     }
 
     /// Update worm physics for one frame.
