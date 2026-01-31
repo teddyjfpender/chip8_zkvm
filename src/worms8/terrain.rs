@@ -491,9 +491,10 @@ impl Terrain {
         }
 
         let mut total_moved = 0;
+        let max_iterations = self.height; // Limit iterations to prevent infinite loops
 
         // Repeat until nothing moves (simulate gravity falling)
-        loop {
+        for _iteration in 0..max_iterations {
             let mut moved_this_pass = 0;
 
             // Scan from second-to-bottom row upward

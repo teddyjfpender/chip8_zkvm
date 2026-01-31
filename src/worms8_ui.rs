@@ -754,9 +754,9 @@ fn render_ui(game: &Game, display: &mut Display) {
 
     // Angle and Power (when active worm exists)
     if let Some(worm) = game.active_worm() {
-        // Angle display
-        let angle_degrees = (worm.aim_angle as u16 * 180) / 256;
-        let angle_str = format!("ANG:{}", angle_degrees);
+        // Angle display (0-255 maps to 0-360 degrees)
+        let angle_degrees = (worm.aim_angle as u16 * 360) / 256;
+        let angle_str = format!("ANG:{}d", angle_degrees);
         draw_text(display, 80, row1_y, &angle_str, 15);
 
         // Power display and bar (only when charging or recently fired)

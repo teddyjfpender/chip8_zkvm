@@ -488,10 +488,12 @@ fn test_cluster_bomb_splits() {
 
     let mut total_explosions = 0;
     let mut frames = 0;
+    let mut max_projectiles = 1; // Track max concurrent projectiles
 
     while frames < MAX_WEAPON_FRAMES {
         manager.update(&mut terrain, &mut worms);
         total_explosions += manager.explosions.len();
+        max_projectiles = max_projectiles.max(manager.projectiles.len());
         frames += 1;
 
         if !manager.has_active() && total_explosions > 0 {
@@ -499,9 +501,12 @@ fn test_cluster_bomb_splits() {
         }
     }
 
-    // Cluster bomb should explode (splitting could be a future enhancement)
-    assert!(total_explosions >= 1,
-        "Cluster bomb should create at least one explosion, got {} in {} frames", total_explosions, frames);
+    // Cluster bomb should spawn 5 fragments when it detonates
+    // Main explosion + 5 fragment explosions = at least 6 total
+    assert!(total_explosions >= 6,
+        "Cluster bomb should split into fragments. Got {} explosions in {} frames", total_explosions, frames);
+    assert!(max_projectiles >= 5,
+        "Cluster bomb should spawn 5 fragments, max concurrent projectiles was {}", max_projectiles);
 }
 
 // ============================================================================

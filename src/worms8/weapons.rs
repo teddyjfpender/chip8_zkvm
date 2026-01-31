@@ -519,9 +519,9 @@ impl ProjectileManager {
             let dx = angle_rad.cos();
             let dy = -angle_rad.sin();
 
-            // Ray march to find hit point
+            // Ray march to find hit point (use terrain diagonal as max)
             let mut dist = 0.0f32;
-            let max_dist = 200.0;
+            let max_dist = ((terrain.width * terrain.width + terrain.height * terrain.height) as f32).sqrt();
             let mut end_x = x;
             let mut end_y = y;
 
@@ -581,12 +581,40 @@ impl ProjectileManager {
     pub fn update(&mut self, terrain: &mut Terrain, worms: &mut WormTeams) {
         self.explosions.clear();
 
+        // Collect fragments to spawn (can't modify projectiles while iterating)
+        let mut fragments: Vec<Projectile> = Vec::new();
+
         for proj in &mut self.projectiles {
             if proj.update(terrain, self.wind) {
+                let (x, y) = proj.pixel_pos();
+                let team = proj.team;
+
+                // Cluster bomb spawns 5 fragments in a spread pattern
+                if proj.weapon == WeaponType::ClusterBomb {
+                    for i in 0..5 {
+                        // Spread angles: -60, -30, 0, +30, +60 degrees upward
+                        let spread_angle = (i as i16 - 2) * 20; // -40, -20, 0, 20, 40
+                        let vx = spread_angle;
+                        let vy = -15 - (i as i16 % 3) * 3; // Upward with variation
+
+                        let mut fragment = Projectile::new(
+                            x, y - 2,
+                            vx, vy,
+                            WeaponType::Grenade, // Fragments act like small grenades
+                            team,
+                        );
+                        fragment.fuse = 60; // 1 second fuse for fragments
+                        fragments.push(fragment);
+                    }
+                }
+
                 let result = proj.detonate(terrain, worms);
                 self.explosions.push(result);
             }
         }
+
+        // Add fragments
+        self.projectiles.extend(fragments);
 
         // Remove inactive projectiles
         self.projectiles.retain(|p| p.active);
