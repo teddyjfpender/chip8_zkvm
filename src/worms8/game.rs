@@ -500,20 +500,7 @@ impl Game {
                     self.phase = GamePhase::Firing;
                 }
 
-                // Dynamite - place at feet with no throw
-                WeaponType::Dynamite => {
-                    self.projectiles.projectiles.push(
-                        super::weapons::Projectile::new(
-                            worm_x, worm_y,
-                            0, 0, // No velocity - placed
-                            WeaponType::Dynamite,
-                            team,
-                        )
-                    );
-                    self.phase = GamePhase::Firing;
-                }
-
-                // Regular ballistic weapons
+                // Regular ballistic weapons (including Dynamite - throwable like grenade)
                 _ => {
                     self.projectiles.fire(
                         mx, my, angle,

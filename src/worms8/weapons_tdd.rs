@@ -109,26 +109,30 @@ fn test_teleport_no_damage() {
 // ============================================================================
 
 #[test]
-fn test_dynamite_placed_not_thrown() {
-    // Dynamite should be placed at the worm's feet, not thrown
+fn test_dynamite_is_thrown() {
+    // Dynamite should be thrown like a grenade
     let mut game = Game::new(2, 1, 12345);
     game.start();
     game.selected_weapon = WeaponType::Dynamite;
 
     let worm = game.active_worm().unwrap();
     let worm_x = worm.x;
-    let worm_y = worm.y;
 
-    game.fire_power = 100; // Even max power shouldn't throw it far
+    game.fire_power = 100; // Max power should throw it far
     game.charging = true;
     game.release_fire();
 
-    // If there's a projectile, it should be very close to worm
+    // Simulate a few frames for the projectile to move
+    for _ in 0..30 {
+        game.update();
+    }
+
+    // Projectile should have moved away from worm
     if let Some(proj) = game.projectiles.projectiles.first() {
-        let (px, py) = proj.pixel_pos();
-        let dist = ((px - worm_x).abs() + (py - worm_y).abs()) as i16;
-        assert!(dist < 20,
-            "Dynamite should be placed near worm, not thrown. Distance: {}", dist);
+        let (px, _py) = proj.pixel_pos();
+        let dist = (px - worm_x).abs();
+        assert!(dist > 20,
+            "Dynamite should be thrown, not placed. Distance after 30 frames: {}", dist);
     }
 }
 

@@ -199,7 +199,7 @@ impl WeaponType {
         match self {
             WeaponType::Bazooka => true,
             WeaponType::Grenade => true,
-            WeaponType::Dynamite => false, // Placed
+            WeaponType::Dynamite => true, // Thrown like grenade
             WeaponType::ClusterBomb => true,
             WeaponType::Shotgun => false, // Hitscan
             WeaponType::Uzi => false, // Hitscan
@@ -215,6 +215,7 @@ impl WeaponType {
         match self {
             WeaponType::Bazooka => true,
             WeaponType::Grenade => true,
+            WeaponType::Dynamite => true, // Thrown like grenade
             WeaponType::ClusterBomb => true,
             WeaponType::AirStrike => true,
             _ => false,
@@ -601,7 +602,8 @@ mod tests {
     #[test]
     fn test_weapon_wind() {
         assert!(WeaponType::Bazooka.has_wind());
-        assert!(!WeaponType::Dynamite.has_wind());
+        assert!(WeaponType::Dynamite.has_wind()); // Dynamite is thrown like grenade
+        assert!(!WeaponType::Shotgun.has_wind()); // Hitscan not affected
     }
 
     #[test]
@@ -666,18 +668,18 @@ mod tests {
     }
 
     #[test]
-    fn test_projectile_no_wind_immunity() {
-        let mut proj = Projectile::new(100, 50, 0, -10, WeaponType::Dynamite, 0);
+    fn test_dynamite_affected_by_wind() {
+        let mut proj = Projectile::new(100, 50, 10, -10, WeaponType::Dynamite, 0);
         let terrain = Terrain::new(320, 200);
 
         let (old_x, _) = proj.pixel_pos();
         for _ in 0..20 {
-            proj.update(&terrain, 5);
+            proj.update(&terrain, 5); // Positive wind pushes right
         }
         let (new_x, _) = proj.pixel_pos();
 
-        // Dynamite shouldn't move from wind
-        assert_eq!(old_x, new_x, "Dynamite should not be affected by wind");
+        // Dynamite is thrown like grenade - affected by wind
+        assert!(new_x > old_x, "Dynamite should be affected by wind");
     }
 
     #[test]
