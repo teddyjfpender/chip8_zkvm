@@ -529,7 +529,8 @@ fn render_worms(game: &Game, display: &mut Display) {
         let bar_width = 10i16;
         let health_width = (worm.health as i16 * bar_width) / 100;
 
-        if bar_y >= 0 {
+        // Check both bounds to prevent overflow when casting to u16
+        if bar_y >= 0 && (bar_y as usize) < HEIGHT {
             for dx in 0..bar_width {
                 let px = x + dx - bar_width / 2;
                 if px >= 0 && (px as usize) < WIDTH {

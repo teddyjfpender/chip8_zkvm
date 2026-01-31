@@ -592,10 +592,11 @@ impl ProjectileManager {
                 // Cluster bomb spawns 5 fragments in a spread pattern
                 if proj.weapon == WeaponType::ClusterBomb {
                     for i in 0..5 {
-                        // Spread angles: -60, -30, 0, +30, +60 degrees upward
-                        let spread_angle = (i as i16 - 2) * 20; // -40, -20, 0, 20, 40
-                        let vx = spread_angle;
-                        let vy = -15 - (i as i16 % 3) * 3; // Upward with variation
+                        // Spread velocities scaled to match normal projectiles
+                        // i=0: far left, i=2: center, i=4: far right
+                        let spread = (i as i16 - 2) * 15; // -30, -15, 0, 15, 30
+                        let vx = spread;
+                        let vy = -25 - (i as i16 % 3) * 5; // Strong upward: -25 to -35
 
                         let mut fragment = Projectile::new(
                             x, y - 2,
@@ -603,7 +604,7 @@ impl ProjectileManager {
                             WeaponType::Grenade, // Fragments act like small grenades
                             team,
                         );
-                        fragment.fuse = 60; // 1 second fuse for fragments
+                        fragment.fuse = 90; // 1.5 second fuse for fragments
                         fragments.push(fragment);
                     }
                 }

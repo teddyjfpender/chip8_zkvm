@@ -285,14 +285,24 @@ impl Game {
         let terrain = Terrain::generate(&config);
         let mut worms = WormTeams::new(num_teams, worms_per_team);
 
-        // Place worms on terrain
+        // Place worms on terrain (avoid water at bottom)
         let mut rng_state = seed;
+        let water_line = (terrain.height as i16) - 30; // Approximate water zone
+
         for team in 0..num_teams {
             for _ in 0..worms_per_team {
-                let x = Self::next_rng(&mut rng_state, 40, 280) as i16;
-                if let Some(surface_y) = terrain.surface_y(x as usize) {
-                    let y = surface_y as i16 - 10; // Above surface
-                    worms.add_worm(x, y, team);
+                // Try multiple spawn positions to avoid water
+                for _attempt in 0..10 {
+                    let x = Self::next_rng(&mut rng_state, 40, 280) as i16;
+                    if let Some(surface_y) = terrain.surface_y(x as usize) {
+                        let y = surface_y as i16 - 10; // Above surface
+
+                        // Ensure spawn is above water line
+                        if y < water_line {
+                            worms.add_worm(x, y, team);
+                            break;
+                        }
+                    }
                 }
             }
         }
@@ -473,7 +483,10 @@ impl Game {
     pub fn release_fire(&mut self) {
         if self.charging && self.phase == GamePhase::Aiming {
             self.charging = false;
-            self.fire_weapon();
+            // Require minimum power to fire (prevents accidental zero-power shots)
+            if self.fire_power >= 5 {
+                self.fire_weapon();
+            }
         }
     }
 
@@ -684,7 +697,9 @@ impl Game {
                 if self.turn_timer > 0 {
                     self.turn_timer -= 1;
                 } else {
-                    // Time's up
+                    // Time's up - reset charging state
+                    self.charging = false;
+                    self.fire_power = 0;
                     self.phase = GamePhase::NextTurn;
                 }
             }
@@ -725,6 +740,10 @@ impl Game {
             }
 
             GamePhase::NextTurn => {
+                // Reset charging state for new turn
+                self.charging = false;
+                self.fire_power = 0;
+
                 self.advance_team();
                 if self.phase != GamePhase::GameOver {
                     self.phase = GamePhase::Aiming;
