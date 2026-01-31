@@ -474,48 +474,67 @@ impl ProjectileManager {
     }
 
     /// Fire a hitscan weapon (instant).
+    /// Shotgun fires 2 shots with spread, Uzi fires 10 shots with more spread.
     pub fn fire_hitscan(&mut self, x: i16, y: i16, angle: u8, weapon: WeaponType, terrain: &mut Terrain, worms: &mut WormTeams) {
-        let angle_rad = (angle as f32) * std::f32::consts::PI * 2.0 / 256.0;
-        let dx = angle_rad.cos();
-        let dy = -angle_rad.sin();
+        let shot_count = weapon.shot_count();
+        let spread = match weapon {
+            WeaponType::Shotgun => 8, // +/- 8 angle units spread
+            WeaponType::Uzi => 12,    // +/- 12 angle units spread (less accurate)
+            _ => 0,
+        };
 
-        // Ray march to find hit point
-        let mut dist = 0.0f32;
-        let max_dist = 200.0;
+        for shot in 0..shot_count {
+            // Calculate spread for this shot
+            let angle_offset = if shot_count > 1 && spread > 0 {
+                let range = spread as i16 * 2;
+                let offset = (shot as i16 * range / (shot_count as i16 - 1).max(1)) - spread as i16;
+                offset
+            } else {
+                0
+            };
 
-        while dist < max_dist {
-            let px = x + (dx * dist) as i16;
-            let py = y + (dy * dist) as i16;
+            let adjusted_angle = (angle as i16 + angle_offset).rem_euclid(256) as u8;
+            let angle_rad = (adjusted_angle as f32) * std::f32::consts::PI * 2.0 / 256.0;
+            let dx = angle_rad.cos();
+            let dy = -angle_rad.sin();
 
-            if px < 0 || py < 0 || px >= terrain.width as i16 || py >= terrain.height as i16 {
-                break;
+            // Ray march to find hit point
+            let mut dist = 0.0f32;
+            let max_dist = 200.0;
+
+            while dist < max_dist {
+                let px = x + (dx * dist) as i16;
+                let py = y + (dy * dist) as i16;
+
+                if px < 0 || py < 0 || px >= terrain.width as i16 || py >= terrain.height as i16 {
+                    break;
+                }
+
+                // Check terrain hit
+                if terrain.is_solid(px as usize, py as usize) {
+                    let destroyed = terrain.explode(px as i32, py as i32, weapon.radius() as i32, 10);
+                    terrain.collapse_range(
+                        (px - weapon.radius()).max(0) as usize,
+                        (px + weapon.radius()).min(terrain.width as i16 - 1) as usize,
+                    );
+                    self.explosions.push(ExplosionResult {
+                        x: px,
+                        y: py,
+                        radius: weapon.radius(),
+                        terrain_destroyed: destroyed,
+                    });
+                    worms.apply_explosion(px, py, weapon.radius(), weapon.damage(), weapon.radius() / 2);
+                    break;
+                }
+
+                // Check worm hit
+                if let Some(idx) = worms.worm_at(px, py) {
+                    worms.worms[idx].damage(weapon.damage());
+                    break;
+                }
+
+                dist += 1.0;
             }
-
-            // Check terrain hit
-            if terrain.is_solid(px as usize, py as usize) {
-                // Explode here
-                let destroyed = terrain.explode(px as i32, py as i32, weapon.radius() as i32, 10);
-                terrain.collapse_range(
-                    (px - weapon.radius()).max(0) as usize,
-                    (px + weapon.radius()).min(terrain.width as i16 - 1) as usize,
-                );
-                self.explosions.push(ExplosionResult {
-                    x: px,
-                    y: py,
-                    radius: weapon.radius(),
-                    terrain_destroyed: destroyed,
-                });
-                worms.apply_explosion(px, py, weapon.radius(), weapon.damage(), weapon.radius() / 2);
-                break;
-            }
-
-            // Check worm hit
-            if let Some(idx) = worms.worm_at(px, py) {
-                worms.worms[idx].damage(weapon.damage());
-                break;
-            }
-
-            dist += 1.0;
         }
     }
 

@@ -409,12 +409,27 @@ impl Game {
                 WeaponType::Teleport => {
                     let angle_rad = (angle as f32) * std::f32::consts::PI * 2.0 / 256.0;
                     let distance = (self.fire_power as f32) * 2.0; // Power determines distance
-                    let target_x = worm_x + (angle_rad.cos() * distance) as i16 * facing.dx();
-                    let target_y = worm_y - (angle_rad.sin() * distance) as i16;
+                    let mut target_x = worm_x + (angle_rad.cos() * distance) as i16 * facing.dx();
+                    let mut target_y = worm_y - (angle_rad.sin() * distance) as i16;
 
                     // Clamp to terrain bounds
-                    let target_x = target_x.clamp(10, self.terrain.width as i16 - 10);
-                    let target_y = target_y.clamp(10, self.terrain.height as i16 - 10);
+                    target_x = target_x.clamp(10, self.terrain.width as i16 - 10);
+                    target_y = target_y.clamp(10, self.terrain.height as i16 - 10);
+
+                    // Find a safe landing spot (not inside solid terrain)
+                    // Search upward from target position to find air
+                    let mut safe_y = target_y;
+                    for dy in 0..50 {
+                        let check_y = target_y - dy;
+                        if check_y < 0 {
+                            break;
+                        }
+                        if !self.terrain.is_solid(target_x as usize, check_y as usize) {
+                            safe_y = check_y;
+                            break;
+                        }
+                    }
+                    target_y = safe_y;
 
                     // Find the active worm and move it
                     if let Some(worm) = self.worms.worms.iter_mut()
@@ -468,9 +483,10 @@ impl Game {
                     let angle_rad = (angle as f32) * std::f32::consts::PI * 2.0 / 256.0;
                     let target_x = mx + (angle_rad.cos() * (self.fire_power as f32) * 2.0) as i16 * facing.dx();
 
-                    // Spawn 5 missiles from top of screen
+                    // Spawn 5 missiles from top of screen, clamped to bounds
                     for i in 0..5 {
-                        let spawn_x = target_x + (i as i16 - 2) * 15;
+                        let spawn_x = (target_x + (i as i16 - 2) * 15)
+                            .clamp(5, self.terrain.width as i16 - 5);
                         let spawn_y = 10i16; // Top of screen
                         self.projectiles.projectiles.push(
                             super::weapons::Projectile::new(
