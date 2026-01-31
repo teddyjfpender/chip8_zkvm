@@ -387,27 +387,126 @@ impl Game {
 
     /// Fire the selected weapon.
     fn fire_weapon(&mut self) {
-        if let Some(worm) = self.active_worm() {
-            let (mx, my) = worm.muzzle_position();
-            let angle = worm.aim_angle;
-            let team = worm.team;
+        // Get worm info before borrowing self mutably
+        let worm_info = self.active_worm().map(|w| {
+            (w.x, w.y, w.muzzle_position(), w.aim_angle, w.team, w.facing)
+        });
 
-            if self.selected_weapon.is_hitscan() {
-                self.projectiles.fire_hitscan(
-                    mx, my, angle,
-                    self.selected_weapon,
-                    &mut self.terrain,
-                    &mut self.worms,
-                );
-                self.phase = GamePhase::Resolving;
-            } else {
-                self.projectiles.fire(
-                    mx, my, angle,
-                    self.fire_power,
-                    self.selected_weapon,
-                    team,
-                );
-                self.phase = GamePhase::Firing;
+        if let Some((worm_x, worm_y, (mx, my), angle, team, facing)) = worm_info {
+            match self.selected_weapon {
+                // Hitscan weapons - instant hit
+                WeaponType::Shotgun | WeaponType::Uzi => {
+                    self.projectiles.fire_hitscan(
+                        mx, my, angle,
+                        self.selected_weapon,
+                        &mut self.terrain,
+                        &mut self.worms,
+                    );
+                    self.phase = GamePhase::Resolving;
+                }
+
+                // Teleport - instant move, no projectile
+                WeaponType::Teleport => {
+                    let angle_rad = (angle as f32) * std::f32::consts::PI * 2.0 / 256.0;
+                    let distance = (self.fire_power as f32) * 2.0; // Power determines distance
+                    let target_x = worm_x + (angle_rad.cos() * distance) as i16 * facing.dx();
+                    let target_y = worm_y - (angle_rad.sin() * distance) as i16;
+
+                    // Clamp to terrain bounds
+                    let target_x = target_x.clamp(10, self.terrain.width as i16 - 10);
+                    let target_y = target_y.clamp(10, self.terrain.height as i16 - 10);
+
+                    // Find the active worm and move it
+                    if let Some(worm) = self.worms.worms.iter_mut()
+                        .find(|w| w.team == team && w.is_alive())
+                    {
+                        worm.x = target_x;
+                        worm.y = target_y;
+                    }
+                    self.phase = GamePhase::Resolving;
+                }
+
+                // Blowtorch - dig horizontally
+                WeaponType::Blowtorch => {
+                    let dig_length = 50; // How far to dig
+                    let dig_height = 10; // Tunnel height
+                    let dir = facing.dx();
+
+                    for dx in 0..dig_length {
+                        let px = (worm_x + dx * dir) as i32;
+                        for dy in -dig_height/2..dig_height/2 {
+                            let py = (worm_y + dy) as i32;
+                            if px >= 0 && px < self.terrain.width as i32 &&
+                               py >= 0 && py < self.terrain.height as i32 {
+                                self.terrain.set(px as usize, py as usize, super::terrain::Material::Air);
+                            }
+                        }
+                    }
+                    self.phase = GamePhase::Resolving;
+                }
+
+                // Drill - dig downward
+                WeaponType::Drill => {
+                    let dig_depth = 50;
+                    let dig_width = 8;
+
+                    for dy in 0..dig_depth {
+                        let py = (worm_y + dy) as i32;
+                        for dx in -dig_width/2..dig_width/2 {
+                            let px = (worm_x + dx) as i32;
+                            if px >= 0 && px < self.terrain.width as i32 &&
+                               py >= 0 && py < self.terrain.height as i32 {
+                                self.terrain.set(px as usize, py as usize, super::terrain::Material::Air);
+                            }
+                        }
+                    }
+                    self.phase = GamePhase::Resolving;
+                }
+
+                // AirStrike - projectiles from above
+                WeaponType::AirStrike => {
+                    let angle_rad = (angle as f32) * std::f32::consts::PI * 2.0 / 256.0;
+                    let target_x = mx + (angle_rad.cos() * (self.fire_power as f32) * 2.0) as i16 * facing.dx();
+
+                    // Spawn 5 missiles from top of screen
+                    for i in 0..5 {
+                        let spawn_x = target_x + (i as i16 - 2) * 15;
+                        let spawn_y = 10i16; // Top of screen
+                        self.projectiles.projectiles.push(
+                            super::weapons::Projectile::new(
+                                spawn_x, spawn_y,
+                                0, 20, // Straight down
+                                WeaponType::AirStrike,
+                                team,
+                            )
+                        );
+                    }
+                    self.phase = GamePhase::Firing;
+                }
+
+                // Dynamite - place at feet with no throw
+                WeaponType::Dynamite => {
+                    self.projectiles.projectiles.push(
+                        super::weapons::Projectile::new(
+                            worm_x, worm_y,
+                            0, 0, // No velocity - placed
+                            WeaponType::Dynamite,
+                            team,
+                        )
+                    );
+                    self.phase = GamePhase::Firing;
+                }
+
+                // Regular ballistic weapons
+                _ => {
+                    self.projectiles.fire(
+                        mx, my, angle,
+                        self.fire_power,
+                        self.selected_weapon,
+                        team,
+                    );
+                    self.phase = GamePhase::Firing;
+                }
             }
         }
         self.fire_power = 0;

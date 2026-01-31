@@ -138,6 +138,9 @@ pub mod game;
 pub mod trace;
 pub mod vm;
 
+#[cfg(test)]
+mod weapons_tdd;
+
 pub use state::Worms8State;
 pub use memory::Memory;
 pub use display::Display;

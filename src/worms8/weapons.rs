@@ -304,6 +304,14 @@ impl Projectile {
             return false;
         }
 
+        // Decrement fuse FIRST (before physics) so bouncing projectiles still tick down
+        if self.fuse > 0 {
+            self.fuse -= 1;
+            if self.fuse == 0 {
+                return true; // Fuse expired - detonate
+            }
+        }
+
         // Apply gravity
         if self.weapon.has_gravity() {
             self.vy += (GRAVITY as i32) << 4;
@@ -329,12 +337,12 @@ impl Projectile {
 
         // Check terrain collision along path
         if self.check_collision(old_x, old_y, new_x, new_y, terrain) {
-            if self.weapon.bounce() > 0 && self.fuse > 0 {
-                // Bounce
+            if self.weapon.bounce() > 0 {
+                // Bounce - don't detonate yet
                 self.bounce();
                 return false;
-            } else if self.fuse == 0 {
-                // Contact explosive
+            } else {
+                // Contact explosive - detonate on impact
                 return true;
             }
         }
@@ -344,14 +352,6 @@ impl Projectile {
            new_y < 0 || new_y >= terrain.height as i16 {
             self.active = false;
             return false; // Deactivate without explosion
-        }
-
-        // Decrement fuse
-        if self.fuse > 0 {
-            self.fuse -= 1;
-            if self.fuse == 0 {
-                return true; // Fuse expired
-            }
         }
 
         false
