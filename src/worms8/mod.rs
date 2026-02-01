@@ -137,6 +137,7 @@ pub mod weapons;
 pub mod game;
 pub mod trace;
 pub mod vm;
+pub mod asm;
 
 #[cfg(test)]
 mod weapons_tdd;

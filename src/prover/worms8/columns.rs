@@ -163,9 +163,11 @@ pub mod cpu {
     pub const PIXEL_OP_COUNT: usize = 109;
     pub const TERRAIN_OP_COUNT: usize = 110;
     pub const TIMER_TICK: usize = 111;
+    /// Turn number this instruction belongs to (for epoch filtering).
+    pub const TURN_NUMBER: usize = 112;
 
     /// Total number of CPU columns.
-    pub const NUM_COLUMNS: usize = 112;
+    pub const NUM_COLUMNS: usize = 113;
 }
 
 /// Column indices for the WORMS-8 memory trace.
@@ -270,9 +272,9 @@ mod tests {
     #[test]
     fn test_cpu_column_count() {
         // Verify column count matches expected layout
-        assert_eq!(cpu::NUM_COLUMNS, 112);
-        // Verify TIMER_TICK is the last column before NUM_COLUMNS
-        assert_eq!(cpu::TIMER_TICK, 111);
+        assert_eq!(cpu::NUM_COLUMNS, 113);
+        // Verify TURN_NUMBER is the last column before NUM_COLUMNS
+        assert_eq!(cpu::TURN_NUMBER, 112);
     }
 
     #[test]

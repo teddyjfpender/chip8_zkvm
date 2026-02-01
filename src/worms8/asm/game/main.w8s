@@ -1,0 +1,484 @@
+; WORMS-8 Game Loop with Extended Opcodes
+;
+; Full game demonstrating WORMS-8 assembler extensions.
+; Uses LDIO/STIO for struct access without modifying I.
+; Uses DJNZ for efficient loops.
+; Uses LDAI for array indexing.
+;
+; Memory Layout:
+;   0x1000 - Game state (phase, team, turn, etc.)
+;   0x1100 - Worm array (16 worms x 32 bytes)
+;   0x1300 - Projectile array (8 projectiles x 24 bytes)
+;   0x2000 - Input buffer
+
+.org 0x200
+
+; ============================================================
+; Constants
+; ============================================================
+.equ STATE_PHASE,    0x1000
+.equ STATE_TEAM,     0x1002
+.equ STATE_WORM_IDX, 0x1004
+.equ STATE_TURN,     0x1008
+.equ INPUT_BASE,     0x2000
+
+.equ WORMS_BASE,     0x1100
+.equ WORM_SIZE,      32
+.equ WORM_SHIFT,     5          ; 32 = 2^5
+
+.equ PROJECTILES_BASE, 0x1300
+.equ PROJ_SIZE,      24
+
+; Worm struct offsets
+.equ OFF_X,          0
+.equ OFF_Y,          2
+.equ OFF_VX,         4
+.equ OFF_VY,         6
+.equ OFF_TEAM,       8
+.equ OFF_HEALTH,     9
+.equ OFF_FACING,     11
+.equ OFF_AIM,        12
+
+; Projectile struct offsets
+.equ OFF_ACTIVE,     11
+
+; Game phases
+.equ PHASE_AIMING,   1
+.equ PHASE_FIRING,   2
+.equ PHASE_RESOLVING, 3
+.equ PHASE_NEXT_TURN, 4
+.equ PHASE_GAME_OVER, 5
+
+; Input keys
+.equ KEY_UP,         2
+.equ KEY_DOWN,       8
+.equ KEY_LEFT,       4
+.equ KEY_RIGHT,      6
+.equ KEY_FIRE,       5
+.equ KEY_QUIT,       0x0F
+
+; ============================================================
+; Entry Point
+; ============================================================
+entry:
+    CALL init_game
+    JP main_loop
+
+; ============================================================
+; Initialize Game State
+; ============================================================
+init_game:
+    ; Set phase to AIMING
+    LD V0, PHASE_AIMING
+    LDI STATE_PHASE               ; Extended: I = 0x1000 (> 0xFFF)
+    LD [I], V0
+
+    ; Initialize team/turn to 0
+    LD V0, 0
+    LDI STATE_TEAM                ; Extended: I = 0x1002
+    LD [I], V0
+    LDI STATE_TURN                ; Extended: I = 0x1008
+    LD [I], V0
+
+    ; Initialize 4 worms using LDAI and STIO
+    CALL init_worms
+    RET
+
+; ============================================================
+; Initialize Worms using Array Indexing
+; ============================================================
+init_worms:
+    ; Worm 0: Team 0, position (50, 150)
+    LD V2, 0                        ; Worm index
+    LDAI WORMS_BASE, V2, WORM_SHIFT ; I = WORMS_BASE + (0 << 5)
+    LD V0, 50                       ; X position
+    STIO V0, OFF_X                  ; Store X at offset 0
+    LD V0, 150                      ; Y position
+    STIO V0, OFF_Y                  ; Store Y at offset 2
+    LD V0, 0                        ; Team 0
+    STIO V0, OFF_TEAM
+    LD V0, 100                      ; Health
+    STIO V0, OFF_HEALTH
+    LD V0, 1                        ; Facing right
+    STIO V0, OFF_FACING
+    LD V0, 64                       ; Aim angle (up-right)
+    STIO V0, OFF_AIM
+
+    ; Worm 1: Team 0, position (80, 150)
+    LD V2, 1
+    LDAI WORMS_BASE, V2, WORM_SHIFT
+    LD V0, 80
+    STIO V0, OFF_X
+    LD V0, 150
+    STIO V0, OFF_Y
+    LD V0, 0
+    STIO V0, OFF_TEAM
+    LD V0, 100
+    STIO V0, OFF_HEALTH
+    LD V0, 1
+    STIO V0, OFF_FACING
+    LD V0, 64
+    STIO V0, OFF_AIM
+
+    ; Worm 2: Team 1, position (200, 150)
+    LD V2, 2
+    LDAI WORMS_BASE, V2, WORM_SHIFT
+    LD V0, 200
+    STIO V0, OFF_X
+    LD V0, 150
+    STIO V0, OFF_Y
+    LD V0, 1                        ; Team 1
+    STIO V0, OFF_TEAM
+    LD V0, 100
+    STIO V0, OFF_HEALTH
+    LD V0, 0                        ; Facing left
+    STIO V0, OFF_FACING
+    LD V0, 192                      ; Aim angle (up-left)
+    STIO V0, OFF_AIM
+
+    ; Worm 3: Team 1, position (250, 150)
+    LD V2, 3
+    LDAI WORMS_BASE, V2, WORM_SHIFT
+    LD V0, 250
+    STIO V0, OFF_X
+    LD V0, 150
+    STIO V0, OFF_Y
+    LD V0, 1
+    STIO V0, OFF_TEAM
+    LD V0, 100
+    STIO V0, OFF_HEALTH
+    LD V0, 0
+    STIO V0, OFF_FACING
+    LD V0, 192
+    STIO V0, OFF_AIM
+
+    RET
+
+; ============================================================
+; Main Game Loop
+; ============================================================
+main_loop:
+    LDI STATE_PHASE
+    LD V0, [I]
+
+    ; Dispatch based on phase
+    SE V0, PHASE_AIMING
+    JP check_firing
+    CALL phase_aiming
+    JP main_loop
+
+check_firing:
+    SE V0, PHASE_FIRING
+    JP check_resolving
+    CALL phase_firing
+    JP main_loop
+
+check_resolving:
+    SE V0, PHASE_RESOLVING
+    JP check_next_turn
+    CALL phase_resolving
+    JP main_loop
+
+check_next_turn:
+    SE V0, PHASE_NEXT_TURN
+    JP check_game_over
+    CALL phase_next_turn
+    JP main_loop
+
+check_game_over:
+    SE V0, PHASE_GAME_OVER
+    JP main_loop
+    JP halt_loop
+
+halt_loop:
+    JP halt_loop
+
+; ============================================================
+; Phase: Aiming - Handle Player Input
+; ============================================================
+phase_aiming:
+    ; Read input
+    LDI INPUT_BASE
+    LD V0, [I]
+
+    ; Get current worm address for modifications
+    CALL get_current_worm_addr
+
+    ; Check aim up (key 2)
+    SE V0, KEY_UP
+    JP aim_check_down
+    LDIO V1, OFF_AIM              ; Read current aim
+    ADD V1, 4                     ; Increment
+    STIO V1, OFF_AIM              ; Write back
+    RET
+
+aim_check_down:
+    SE V0, KEY_DOWN
+    JP aim_check_left
+    LDIO V1, OFF_AIM
+    LD V2, 4
+    SUB V1, V2                    ; Decrement
+    STIO V1, OFF_AIM
+    RET
+
+aim_check_left:
+    SE V0, KEY_LEFT
+    JP aim_check_right
+    LDIO V1, OFF_X
+    LD V2, 2
+    SUB V1, V2                    ; Move left
+    STIO V1, OFF_X
+    LD V1, 0                      ; Face left
+    STIO V1, OFF_FACING
+    RET
+
+aim_check_right:
+    SE V0, KEY_RIGHT
+    JP aim_check_fire
+    LDIO V1, OFF_X
+    ADD V1, 2                     ; Move right
+    STIO V1, OFF_X
+    LD V1, 1                      ; Face right
+    STIO V1, OFF_FACING
+    RET
+
+aim_check_fire:
+    SE V0, KEY_FIRE
+    JP aim_check_quit
+    ; Transition to FIRING phase
+    LD V0, PHASE_FIRING
+    LDI STATE_PHASE
+    LD [I], V0
+    RET
+
+aim_check_quit:
+    SE V0, KEY_QUIT
+    JP aim_done
+    LD V0, PHASE_GAME_OVER
+    LDI STATE_PHASE
+    LD [I], V0
+
+aim_done:
+    RET
+
+; ============================================================
+; Phase: Firing - Update Projectiles
+; ============================================================
+phase_firing:
+    ; Update projectile physics (simplified)
+    LD V7, 8                       ; 8 projectiles to check
+    LD V6, 0                       ; Current index
+
+update_proj_loop:
+    ; Calculate projectile address: I = PROJECTILES_BASE + (V6 * 24)
+    ; Since 24 isn't a power of 2, we do: index * 16 + index * 8
+    LD V0, V6
+    SHL V0                         ; V0 = index * 2
+    SHL V0                         ; V0 = index * 4
+    SHL V0                         ; V0 = index * 8
+    LD V1, V0
+    SHL V0                         ; V0 = index * 16
+    ADD V0, V1                     ; V0 = index * 24
+    LDI PROJECTILES_BASE
+    ADD I, V0
+
+    ; Check if active using LDIO
+    LDIO V0, OFF_ACTIVE
+    SE V0, 1
+    JP next_proj
+
+    ; Active projectile - apply gravity
+    LDIO V0, OFF_VY
+    ADD V0, 1                     ; Gravity
+    STIO V0, OFF_VY
+
+    ; Apply velocity to position
+    LDIO V1, OFF_X
+    LDIO V0, OFF_VX
+    ADD V1, V0
+    STIO V1, OFF_X
+
+    LDIO V1, OFF_Y
+    LDIO V0, OFF_VY
+    ADD V1, V0
+    STIO V1, OFF_Y
+
+    ; Check ground collision (Y > 180)
+    LDIO V0, OFF_Y
+    LD V1, 180
+    JPGT V0, V1, proj_hit_ground
+    JP next_proj
+
+proj_hit_ground:
+    ; Deactivate projectile
+    LD V0, 0
+    STIO V0, OFF_ACTIVE
+
+next_proj:
+    ADD V6, 1
+    SE V6, 8
+    JP update_proj_loop
+
+    ; Check if all projectiles inactive
+    CALL check_all_inactive
+    SE V0, 1
+    JP firing_done
+
+    ; All done - go to RESOLVING
+    LD V0, PHASE_RESOLVING
+    LDI STATE_PHASE
+    LD [I], V0
+
+firing_done:
+    RET
+
+; ============================================================
+; Check All Projectiles Inactive
+; Returns V0 = 1 if all inactive, 0 otherwise
+; ============================================================
+check_all_inactive:
+    LD V7, 8
+    LD V6, 0
+    LD V8, 1                       ; Assume all inactive
+
+check_loop:
+    ; Same address calculation as above
+    LD V0, V6
+    SHL V0
+    SHL V0
+    SHL V0
+    LD V1, V0
+    SHL V0
+    ADD V0, V1
+    LDI PROJECTILES_BASE
+    ADD I, V0
+
+    LDIO V0, OFF_ACTIVE
+    SE V0, 0
+    LD V8, 0                       ; Found active one
+
+    ADD V6, 1
+    SE V6, 8
+    JP check_loop
+
+    LD V0, V8
+    RET
+
+; ============================================================
+; Phase: Resolving - Check Win Condition
+; ============================================================
+phase_resolving:
+    ; Count alive worms per team
+    LD V8, 0                       ; Team 0 alive
+    LD V9, 0                       ; Team 1 alive
+    LD V7, 4                       ; 4 worms total
+
+    LD V6, 0
+count_loop:
+    LDAI WORMS_BASE, V6, WORM_SHIFT
+    LDIO V0, OFF_HEALTH
+
+    ; Skip if dead (health = 0)
+    SE V0, 0
+    JP worm_is_alive
+    JP count_next
+
+worm_is_alive:
+    LDIO V1, OFF_TEAM
+    SE V1, 0
+    JP count_team1
+    ADD V8, 1                     ; Team 0 alive++
+    JP count_next
+count_team1:
+    ADD V9, 1                     ; Team 1 alive++
+
+count_next:
+    ADD V6, 1
+    SE V6, 4
+    JP count_loop
+
+    ; Check win conditions
+    SE V8, 0                       ; Team 0 eliminated?
+    JP check_team1_win
+    ; Team 1 wins
+    LD V0, PHASE_GAME_OVER
+    LDI STATE_PHASE
+    LD [I], V0
+    RET
+
+check_team1_win:
+    SE V9, 0                       ; Team 1 eliminated?
+    JP no_winner
+    ; Team 0 wins
+    LD V0, PHASE_GAME_OVER
+    LDI STATE_PHASE
+    LD [I], V0
+    RET
+
+no_winner:
+    ; Continue to next turn
+    LD V0, PHASE_NEXT_TURN
+    LDI STATE_PHASE
+    LD [I], V0
+    RET
+
+; ============================================================
+; Phase: Next Turn
+; ============================================================
+phase_next_turn:
+    ; Increment turn counter
+    LDI STATE_TURN
+    LD V0, [I]
+    ADD V0, 1
+    LD [I], V0
+
+    ; Check turn limit (e.g., 20 turns max)
+    LD V1, 20
+    SE V0, V1
+    JP continue_game
+
+    ; Turn limit reached - game over
+    LD V0, PHASE_GAME_OVER
+    LDI STATE_PHASE
+    LD [I], V0
+    RET
+
+continue_game:
+    ; Switch teams (toggle 0 <-> 1)
+    LDI STATE_TEAM
+    LD V0, [I]
+    SE V0, 0
+    JP set_team0
+    LD V0, 1
+    JP store_team
+set_team0:
+    LD V0, 0
+store_team:
+    LD [I], V0
+
+    ; Return to AIMING
+    LD V0, PHASE_AIMING
+    LDI STATE_PHASE
+    LD [I], V0
+    RET
+
+; ============================================================
+; Get Current Worm Address into I
+; Uses team * 2 + worm_idx to get global index
+; ============================================================
+get_current_worm_addr:
+    LDI STATE_TEAM
+    LD V0, [I]
+    SHL V0                         ; V0 = team * 2
+
+    LDI STATE_WORM_IDX
+    LD V1, [I]
+    ADD V0, V1                     ; V0 = team * 2 + idx
+
+    ; Use LDAI for array indexing
+    LDAI WORMS_BASE, V0, WORM_SHIFT
+    RET
+
+; ============================================================
+; End of Program
+; ============================================================

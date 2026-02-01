@@ -247,7 +247,13 @@ fn bench_proving_frequency(c: &mut Criterion) {
 
 use chip8_stwo_vm::worms8::vm::Worms8;
 use chip8_stwo_vm::worms8::trace::{Trace as Worms8Trace, StepWitness};
-use chip8_stwo_vm::prover::worms8::{prove::prove_execution as worms8_prove, verify::verify_proof as worms8_verify};
+use chip8_stwo_vm::worms8::asm::{Epoch, EpochConfig, EpochManager};
+use chip8_stwo_vm::prover::worms8::{
+    prove::prove_execution as worms8_prove,
+    prove::prove_epoch,
+    verify::verify_proof as worms8_verify,
+    EpochProof,
+};
 
 /// Simple WORMS-8 ROM: LD V0, 5; JP 0x200
 fn worms8_simple_rom() -> Vec<u8> {
@@ -392,6 +398,219 @@ fn bench_worms8_proving_frequency(c: &mut Criterion) {
     });
 }
 
+// ============================================
+// WORMS-8 Epoch Proving Benchmarks
+// ============================================
+
+/// Generate WORMS-8 trace with turn numbers for epoch proving
+fn setup_worms8_trace_with_turns(rom: &[u8], steps: usize, turns: u32) -> Worms8Trace {
+    use blake2::{Blake2s256, Digest};
+
+    let mut vm = Worms8::with_seed(12345);
+    vm.load_rom(rom);
+
+    let mut hasher = Blake2s256::new();
+    hasher.update(rom);
+    let rom_hash: [u8; 32] = hasher.finalize().into();
+
+    let initial_state = vm.state.clone();
+    let mut trace = Worms8Trace::new(12345, rom_hash, initial_state);
+
+    let steps_per_turn = if turns > 0 { steps / turns as usize } else { steps };
+    let mut current_turn = 0u32;
+
+    for step_num in 0..steps {
+        let state_before = vm.state.clone();
+        let pc = vm.state.pc;
+        let hi = vm.mem.read_u8(pc);
+        let lo = vm.mem.read_u8(pc + 1);
+        let opcode = ((hi as u16) << 8) | (lo as u16);
+
+        if opcode == 0x0000 {
+            break;
+        }
+
+        let mut witness = StepWitness::with_turn(step_num as u64, state_before, current_turn);
+        witness.opcode = opcode;
+
+        if vm.step(false).is_err() {
+            break;
+        }
+
+        trace.add_step(witness, vm.state.clone());
+
+        // Advance turn
+        if steps_per_turn > 0 && (step_num + 1) % steps_per_turn == 0 && current_turn < turns - 1 {
+            current_turn += 1;
+        }
+    }
+
+    trace.finalize(vm.state.clone(), trace.steps.len() as u64, None);
+    trace
+}
+
+/// Compute state hash for benchmarking
+#[allow(dead_code)]
+fn compute_state_hash(vm: &Worms8) -> [u8; 32] {
+    use blake2::{Blake2s256, Digest};
+    let mut hasher = Blake2s256::new();
+    hasher.update(&vm.state.pc.to_le_bytes());
+    hasher.update(&vm.state.v);
+    hasher.update(&vm.state.acc.to_le_bytes());
+    hasher.finalize().into()
+}
+
+fn bench_worms8_epoch_proving(c: &mut Criterion) {
+    let mut group = c.benchmark_group("worms8_epoch_proving");
+
+    let rom = worms8_arithmetic_rom();
+
+    // Single epoch proving
+    for steps in [16, 32, 64] {
+        let trace = setup_worms8_trace_with_turns(&rom, steps, 1);
+        let state_hash = [0u8; 32]; // Simplified for benchmark
+
+        let epoch = Epoch {
+            epoch_id: 0,
+            start_state_hash: state_hash,
+            end_state_hash: state_hash,
+            input_commitment: [0u8; 32],
+            instruction_count: steps as u64,
+            turn_count: 1,
+            prev_proof_hash: [0u8; 32],
+            start_turn: 0,
+            end_turn: 1,
+        };
+
+        group.throughput(Throughput::Elements(steps as u64));
+        group.bench_with_input(
+            BenchmarkId::new("single_epoch", steps),
+            &(trace, rom.clone(), epoch),
+            |b, (trace, rom, epoch)| {
+                b.iter(|| black_box(prove_epoch(trace, rom, epoch).unwrap()));
+            },
+        );
+    }
+
+    group.finish();
+}
+
+fn bench_worms8_epoch_chain_proving(c: &mut Criterion) {
+    let mut group = c.benchmark_group("worms8_epoch_chain");
+
+    let rom = worms8_arithmetic_rom();
+    let steps = 64;
+    let epochs_count = 3;
+
+    // Generate trace with multiple turns
+    let trace = setup_worms8_trace_with_turns(&rom, steps, epochs_count);
+
+    // Measure proving a chain of epochs
+    group.throughput(Throughput::Elements(steps as u64));
+    group.bench_function(
+        BenchmarkId::new("chain", format!("{}_epochs", epochs_count)),
+        |b| {
+            b.iter(|| {
+                let mut proofs: Vec<EpochProof> = Vec::new();
+                let state_hash = [0u8; 32];
+
+                for epoch_id in 0..epochs_count {
+                    let prev_hash = if epoch_id == 0 {
+                        [0u8; 32]
+                    } else {
+                        proofs.last().unwrap().proof_hash()
+                    };
+
+                    let epoch = Epoch {
+                        epoch_id,
+                        start_state_hash: state_hash,
+                        end_state_hash: state_hash,
+                        input_commitment: [0u8; 32],
+                        instruction_count: 0,
+                        turn_count: 1,
+                        prev_proof_hash: prev_hash,
+                        start_turn: epoch_id,
+                        end_turn: epoch_id + 1,
+                    };
+
+                    let proof = prove_epoch(&trace, &rom, &epoch).unwrap();
+                    proofs.push(proof);
+                }
+
+                black_box(proofs)
+            });
+        },
+    );
+
+    group.finish();
+}
+
+/// Epoch proving frequency benchmark
+fn bench_worms8_epoch_frequency(c: &mut Criterion) {
+    let rom = worms8_arithmetic_rom();
+
+    println!("\n========================================");
+    println!("WORMS-8 Epoch Prover - Frequency Benchmark");
+    println!("========================================\n");
+
+    for steps in [16, 32, 64, 128] {
+        let trace = setup_worms8_trace_with_turns(&rom, steps, 1);
+        let state_hash = [0u8; 32];
+
+        let epoch = Epoch {
+            epoch_id: 0,
+            start_state_hash: state_hash,
+            end_state_hash: state_hash,
+            input_commitment: [0u8; 32],
+            instruction_count: steps as u64,
+            turn_count: 1,
+            prev_proof_hash: [0u8; 32],
+            start_turn: 0,
+            end_turn: 1,
+        };
+
+        // Warmup
+        let _ = prove_epoch(&trace, &rom, &epoch).unwrap();
+
+        // Measure
+        let iterations = 5;
+        let mut total_duration = Duration::ZERO;
+
+        for _ in 0..iterations {
+            let start = Instant::now();
+            let _ = prove_epoch(&trace, &rom, &epoch).unwrap();
+            total_duration += start.elapsed();
+        }
+
+        let avg_secs = total_duration.as_secs_f64() / iterations as f64;
+        let prove_hz = (steps as f64 / avg_secs).ceil() as u64;
+        let prove_khz = prove_hz as f64 / 1_000.0;
+
+        println!(
+            "  {steps:>4} steps:  {prove_khz:>8.3} kHz  ({avg_secs:.4}s)",
+        );
+    }
+
+    println!("\n========================================\n");
+
+    // Register as criterion benchmark
+    c.bench_function("worms8_epoch_frequency_report", |b| {
+        let trace = setup_worms8_trace_with_turns(&rom, 64, 1);
+        let epoch = Epoch {
+            epoch_id: 0,
+            start_state_hash: [0u8; 32],
+            end_state_hash: [0u8; 32],
+            input_commitment: [0u8; 32],
+            instruction_count: 64,
+            turn_count: 1,
+            prev_proof_hash: [0u8; 32],
+            start_turn: 0,
+            end_turn: 1,
+        };
+        b.iter(|| black_box(prove_epoch(&trace, &rom, &epoch).unwrap()));
+    });
+}
+
 criterion_group!(
     benches,
     bench_trace_generation,
@@ -408,4 +627,11 @@ criterion_group!(
     bench_worms8_proving_frequency,
 );
 
-criterion_main!(benches, worms8_benches);
+criterion_group!(
+    worms8_epoch_benches,
+    bench_worms8_epoch_proving,
+    bench_worms8_epoch_chain_proving,
+    bench_worms8_epoch_frequency,
+);
+
+criterion_main!(benches, worms8_benches, worms8_epoch_benches);

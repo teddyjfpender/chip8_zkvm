@@ -7,8 +7,10 @@ use crate::worms8::state::Worms8State;
 
 use super::columns::{self, bool_to_m31, u8_to_m31, u16_to_m31, u32_to_m31};
 use super::types::{
-    AddressSpace, DisplayOpType, TerrainOpType, Worms8Claim, Worms8ProverError, Worms8PublicData, M31,
+    AddressSpace, DisplayOpType, EpochPublicData, TerrainOpType, Worms8Claim, Worms8ProverError,
+    Worms8PublicData, M31,
 };
+use crate::worms8::asm::Epoch;
 
 /// Raw trace data in columnar format.
 #[derive(Debug, Clone)]
@@ -427,6 +429,9 @@ fn fill_cpu_row(
     cols[columns::cpu::MEM_OP_COUNT][row_idx] = u32_to_m31(step.mem_ops.len() as u32);
     cols[columns::cpu::PIXEL_OP_COUNT][row_idx] = u32_to_m31(step.display_ops.len() as u32);
     cols[columns::cpu::TERRAIN_OP_COUNT][row_idx] = u32_to_m31(step.terrain_ops.len() as u32);
+
+    // Turn number for epoch filtering
+    cols[columns::cpu::TURN_NUMBER][row_idx] = u32_to_m31(step.turn_number);
 }
 
 /// Set instruction type flags based on opcode.
@@ -535,6 +540,81 @@ pub fn create_claim(raw: &Worms8RawTraces) -> Worms8Claim {
         display_log_size: raw.display_log_size,
         terrain_log_size: raw.terrain_log_size,
     }
+}
+
+/// Generate traces for a specific epoch by filtering the full trace.
+///
+/// This filters the trace to only include steps within the epoch's turn range
+/// and generates epoch-specific public data.
+///
+/// # Arguments
+/// * `trace` - Full execution trace
+/// * `rom` - ROM bytes
+/// * `epoch` - Epoch containing turn range and metadata
+///
+/// # Returns
+/// A tuple of (raw traces, epoch public data) for the epoch.
+pub fn generate_epoch_traces(
+    trace: &Worms8Trace,
+    rom: &[u8],
+    epoch: &Epoch,
+) -> Result<(Worms8RawTraces, EpochPublicData), Worms8ProverError> {
+    // Filter steps by turn range
+    let epoch_steps: Vec<_> = trace
+        .steps
+        .iter()
+        .filter(|step| step.turn_number >= epoch.start_turn && step.turn_number < epoch.end_turn)
+        .cloned()
+        .collect();
+
+    if epoch_steps.is_empty() {
+        return Err(Worms8ProverError::InvalidTrace(format!(
+            "No steps in epoch {} (turns {}-{})",
+            epoch.epoch_id, epoch.start_turn, epoch.end_turn
+        )));
+    }
+
+    // Create a filtered trace for this epoch
+    let first_step = &epoch_steps[0];
+    let last_step = epoch_steps.last().unwrap();
+
+    // Get state after last step (from next step or final state)
+    let state_after_last = trace
+        .steps
+        .iter()
+        .find(|s| s.step_number > last_step.step_number)
+        .map(|s| s.state_before.clone())
+        .unwrap_or_else(|| trace.final_state.clone());
+
+    // Build a temporary trace for the epoch
+    let mut epoch_trace = Worms8Trace::with_terrain_seed(
+        trace.seed,
+        trace.terrain_seed,
+        trace.rom_hash,
+        first_step.state_before.clone(),
+    );
+
+    for step in &epoch_steps {
+        epoch_trace.add_step_only(step.clone());
+    }
+    epoch_trace.finalize(state_after_last, epoch_steps.len() as u64, trace.winner);
+
+    // Generate raw traces using existing function
+    let (raw_traces, base_public_data) = generate_traces(&epoch_trace, rom)?;
+
+    // Create epoch public data
+    let epoch_public_data = EpochPublicData {
+        epoch_id: epoch.epoch_id,
+        start_turn: epoch.start_turn,
+        end_turn: epoch.end_turn,
+        start_state_hash: epoch.start_state_hash,
+        end_state_hash: epoch.end_state_hash,
+        prev_proof_hash: epoch.prev_proof_hash,
+        input_commitment: epoch.input_commitment,
+        base: base_public_data,
+    };
+
+    Ok((raw_traces, epoch_public_data))
 }
 
 #[cfg(test)]

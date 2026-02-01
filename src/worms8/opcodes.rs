@@ -93,8 +93,16 @@ pub mod ext {
     pub const PHYSICS: u8 = 0x02;
     /// Math operations (F03X)
     pub const MATH: u8 = 0x03;
-    /// Sound operations (F04X)
-    pub const SOUND: u8 = 0x04;
+    /// Address operations (F04X)
+    pub const ADDRESS: u8 = 0x04;
+    /// Extra math operations (F06X)
+    pub const MATH_EXT: u8 = 0x06;
+    /// Control flow extensions (F07X)
+    pub const CONTROL: u8 = 0x07;
+    /// Proof verification operations (F08X)
+    /// Note: Using F08X instead of F05X to avoid conflict with
+    /// standard CHIP-8 Fx55 (LD [I], Vx) instruction.
+    pub const PROOF: u8 = 0x08;
 }
 
 /// Display operation subcodes (F00X YYYY).
@@ -173,6 +181,108 @@ pub mod sound {
     pub const PLAY: u8 = 0x00;
     /// F041 XYNN: Play tone with frequency VX:VY, duration in DT
     pub const TONE: u8 = 0x01;
+}
+
+/// Proof verification operation subcodes (F08X).
+///
+/// These opcodes enable in-VM verification of epoch proof commitments,
+/// creating true recursive proof chaining where verification is part
+/// of the proven execution.
+///
+/// Note: Using F08X instead of F05X to avoid conflict with standard
+/// CHIP-8 Fx55 (LD [I], Vx) instruction.
+pub mod proof {
+    /// F080: Verify epoch proof commitment
+    ///
+    /// Reads a 32-byte commitment hash from memory at [I] and compares
+    /// it against the expected previous epoch proof hash stored in the
+    /// proof context.
+    ///
+    /// - Sets VF = 1 if commitment matches (verification passed)
+    /// - Sets VF = 0 if commitment doesn't match (verification failed)
+    /// - Increments I by 32
+    ///
+    /// This opcode should be called at the start of each non-genesis
+    /// epoch to verify the previous epoch's proof commitment.
+    pub const VERIFY_COMMITMENT: u8 = 0x00;
+
+    /// F081: Load epoch context
+    ///
+    /// Loads the current epoch's context into registers:
+    /// - V0:V1 = epoch_id (16-bit)
+    /// - V2:V3 = start_turn (16-bit)
+    /// - V4:V5 = end_turn (16-bit)
+    /// - VF = is_genesis (1 if epoch_id == 0)
+    pub const LOAD_EPOCH_CTX: u8 = 0x01;
+
+    /// F082: Store state hash
+    ///
+    /// Computes a hash of current game state and stores it at [I]:
+    /// - Hashes: PC, V registers, X registers, ACC, FLAGS
+    /// - Writes 32 bytes to memory starting at I
+    /// - Increments I by 32
+    ///
+    /// Used at epoch boundaries to record state for verification.
+    pub const STORE_STATE_HASH: u8 = 0x02;
+
+    /// F083: Compare state hash
+    ///
+    /// Computes current state hash and compares with 32 bytes at [I]:
+    /// - Sets VF = 1 if hashes match
+    /// - Sets VF = 0 if hashes don't match
+    /// - Increments I by 32
+    ///
+    /// Used to verify state continuity between epochs.
+    pub const COMPARE_STATE_HASH: u8 = 0x03;
+
+    /// F084: Mark epoch boundary
+    ///
+    /// Signals that an epoch boundary has been reached:
+    /// - Records current turn number
+    /// - Triggers epoch transition logic in the prover
+    /// - V0 = new epoch_id to transition to
+    ///
+    /// This creates a "checkpoint" in the trace for incremental proving.
+    pub const EPOCH_BOUNDARY: u8 = 0x04;
+
+    /// F085: Get proof chain length
+    ///
+    /// Returns the number of verified proofs in the chain:
+    /// - V0:V1 = chain length (16-bit)
+    /// - VF = 1 if chain is valid, 0 if broken
+    pub const GET_CHAIN_LENGTH: u8 = 0x05;
+}
+
+/// Control flow extension subcodes (F07X).
+///
+/// Extended control flow operations for more efficient game loops.
+/// Note: These were moved from F05X to make room for proof operations.
+pub mod control {
+    /// F070: DJNZ - Decrement and Jump if Not Zero
+    ///
+    /// Decrements Vx and jumps to target address if result is not zero.
+    /// Encoding: F0 70 0X 00 HH LL (6 bytes)
+    /// - Vx = Vx - 1
+    /// - If Vx != 0, jump to HHLL
+    ///
+    /// Useful for implementing efficient countdown loops.
+    pub const DJNZ: u8 = 0x00;
+
+    /// F071: JPGT - Jump if Greater Than
+    ///
+    /// Jumps to target address if Vx > Vy.
+    /// Encoding: F0 71 XY 00 HH LL (6 bytes)
+    ///
+    /// Useful for comparison-based branching.
+    pub const JPGT: u8 = 0x01;
+
+    /// F072: JPLT - Jump if Less Than
+    ///
+    /// Jumps to target address if Vx < Vy.
+    /// Encoding: F0 72 XY 00 HH LL (6 bytes)
+    ///
+    /// Useful for comparison-based branching.
+    pub const JPLT: u8 = 0x02;
 }
 
 /// Sine lookup table (256 entries, scaled to -256..+256).

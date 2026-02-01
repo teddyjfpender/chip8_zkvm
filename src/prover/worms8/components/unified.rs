@@ -228,7 +228,7 @@ impl FrameworkEval for Worms8TerrainEval {
 // ============================================================================
 
 /// CPU component evaluator using FrameworkEval.
-/// Reads 112 columns and applies decode/transition constraints.
+/// Reads 113 columns (including TURN_NUMBER) and applies decode/transition constraints.
 #[derive(Clone)]
 pub struct Worms8CpuEval {
     pub log_size: u32,
@@ -295,7 +295,7 @@ impl FrameworkEval for Worms8CpuEval {
         let _flag_negative = eval.next_trace_mask();
         let _flag_overflow = eval.next_trace_mask();
 
-        // Other state (99-111)
+        // Other state (99-112)
         let _i_reg = eval.next_trace_mask();
         let _sp = eval.next_trace_mask();
         let _dt = eval.next_trace_mask();
@@ -309,6 +309,7 @@ impl FrameworkEval for Worms8CpuEval {
         let _pixel_op_count = eval.next_trace_mask();
         let _terrain_op_count = eval.next_trace_mask();
         let _timer_tick = eval.next_trace_mask();
+        let _turn_number = eval.next_trace_mask();  // Column 112: TURN_NUMBER for epoch filtering
 
         // Constants
         let one = E::F::one();

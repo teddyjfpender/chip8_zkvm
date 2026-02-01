@@ -122,6 +122,30 @@ use super::display::Display;
 use super::memory::Memory;
 use super::opcodes::{decode, decode_extended, COS_TABLE, SIN_TABLE};
 use super::state::Worms8State;
+use super::trace::ProofOp;
+
+/// Proof verification context for epoch-based proving.
+///
+/// This structure tracks the state needed for in-VM proof verification,
+/// enabling recursive proof chaining where verification is part of the
+/// proven execution.
+#[derive(Clone, Debug, Default)]
+pub struct ProofContext {
+    /// Current epoch ID.
+    pub epoch_id: u32,
+    /// Start turn of current epoch.
+    pub start_turn: u32,
+    /// End turn of current epoch.
+    pub end_turn: u32,
+    /// Expected previous epoch proof hash (for verification).
+    pub prev_proof_hash: [u8; 32],
+    /// Number of verified proofs in the chain.
+    pub chain_length: u16,
+    /// Whether the proof chain is valid.
+    pub chain_valid: bool,
+    /// Recorded proof operations from this execution.
+    pub proof_ops: Vec<ProofOp>,
+}
 
 /// Result of executing a single step.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -151,6 +175,8 @@ pub struct Worms8 {
     wait_key_release: Option<u8>,
     /// Terrain collision mask (separate from display for game logic).
     terrain: Vec<bool>,
+    /// Proof verification context for epoch-based proving.
+    pub proof_ctx: ProofContext,
 }
 
 impl Default for Worms8 {
@@ -170,6 +196,7 @@ impl Worms8 {
             rng_state: 0xC0FFEE,
             wait_key_release: None,
             terrain: vec![false; 320 * 200],
+            proof_ctx: ProofContext::default(),
         }
     }
 
@@ -178,6 +205,38 @@ impl Worms8 {
         let mut vm = Self::new();
         vm.rng_state = seed;
         vm
+    }
+
+    /// Set the proof verification context.
+    pub fn set_proof_context(&mut self, ctx: ProofContext) {
+        self.proof_ctx = ctx;
+    }
+
+    /// Compute a hash of the current CPU state.
+    ///
+    /// Used for state continuity verification at epoch boundaries.
+    pub fn compute_state_hash(&self) -> [u8; 32] {
+        use blake2::{Blake2s256, Digest};
+        let mut hasher = Blake2s256::new();
+        hasher.update(&self.state.pc.to_le_bytes());
+        hasher.update(&self.state.i.to_le_bytes());
+        hasher.update(&self.state.v);
+        hasher.update(&[self.state.sp]);
+        for &s in &self.state.stack {
+            hasher.update(&s.to_le_bytes());
+        }
+        hasher.update(&[self.state.dt, self.state.st]);
+        for &x in &self.state.x {
+            hasher.update(&x.to_le_bytes());
+        }
+        hasher.update(&self.state.acc.to_le_bytes());
+        hasher.update(&[self.state.flags.to_u8()]);
+        hasher.finalize().into()
+    }
+
+    /// Take the recorded proof operations from this execution.
+    pub fn take_proof_ops(&mut self) -> Vec<ProofOp> {
+        std::mem::take(&mut self.proof_ctx.proof_ops)
     }
 
     /// Reset the VM to initial state.
@@ -498,22 +557,14 @@ impl Worms8 {
                 self.state.i = self.state.i.wrapping_add(self.state.v[x] as u32);
             }
 
-            // ================================================================
-            // WORMS-8 Extended opcodes (F0XX format)
-            // Must be checked BEFORE standard Fx00 opcodes!
-            // ================================================================
-
-            // F0XX: Extended instruction prefix (high byte = 0xF0)
-            _ if opcode & 0xFF00 == 0xF000 => {
-                next_pc = self.execute_extended(pc, opcode)?;
-            }
-
             // Fx29: LD F, Vx (font)
+            // Must come before F0XX extended handler
             _ if opcode & 0xF0FF == 0xF029 => {
                 self.state.i = Memory::font_addr(self.state.v[x]);
             }
 
-            // Fx33: LD B, Vx (BCD) - Note: F033 is caught by extended opcodes above
+            // Fx33: LD B, Vx (BCD)
+            // Must come before F0XX extended handler
             _ if opcode & 0xF0FF == 0xF033 => {
                 let vx = self.state.v[x];
                 self.mem.write_u8(self.state.i, vx / 100);
@@ -522,6 +573,7 @@ impl Worms8 {
             }
 
             // Fx55: LD [I], Vx
+            // Must come before F0XX extended handler
             _ if opcode & 0xF0FF == 0xF055 => {
                 for idx in 0..=ins.x as u32 {
                     self.mem.write_u8(self.state.i + idx, self.state.v[idx as usize]);
@@ -529,10 +581,21 @@ impl Worms8 {
             }
 
             // Fx65: LD Vx, [I]
+            // Must come before F0XX extended handler
             _ if opcode & 0xF0FF == 0xF065 => {
                 for idx in 0..=ins.x as u32 {
                     self.state.v[idx as usize] = self.mem.read_u8(self.state.i + idx);
                 }
+            }
+
+            // ================================================================
+            // WORMS-8 Extended opcodes (F0XX format)
+            // These come AFTER specific Fxnn opcodes to avoid conflicts
+            // ================================================================
+
+            // F0XX: Extended instruction prefix (high byte = 0xF0)
+            _ if opcode & 0xFF00 == 0xF000 => {
+                next_pc = self.execute_extended(pc, opcode)?;
             }
 
             _ => {
@@ -875,8 +938,9 @@ impl Worms8 {
                 return Ok(pc + 4);
             }
 
-            // F033: DIV16 - ACC = ACC / VX, VF = remainder
-            0x33 => {
+            // F03A: DIV16 - ACC = ACC / VX, VF = remainder
+            // Note: Uses 0x3A instead of 0x33 to avoid conflict with standard BCD (Fx33)
+            0x3A => {
                 let vx = self.state.v[px] as u16;
                 if vx == 0 {
                     // Division by zero: ACC = 0xFFFF, VF = 0
@@ -940,18 +1004,293 @@ impl Worms8 {
             }
 
             // ============================================================
-            // Sound operations (F04X) - Stub implementations
+            // Address operations (F04X)
             // ============================================================
 
-            // F040: PLAY - Play sample from [I]
+            // F040: SUBI - I = I - Vx
+            // Encoding: F0 40 0X 00
             0x40 => {
-                // Sound not implemented yet
+                let vx_idx = ((param >> 8) & 0xF) as usize;
+                let vx_val = self.state.v[vx_idx] as u32;
+                self.state.i = self.state.i.wrapping_sub(vx_val);
                 return Ok(pc + 4);
             }
 
-            // F041: TONE - Play tone
+            // F041: LDAI - I = base + (Vx << shift)
+            // Encoding: F0 41 HH LL XS 00 (6 bytes total)
+            // base = param (16-bit), X = register, S = shift amount
             0x41 => {
-                // Sound not implemented yet
+                let base = param as u32;
+                // Fetch the additional parameter word (XS 00)
+                let extra = self.mem.read_u16(pc + 4);
+                let vx_idx = ((extra >> 12) & 0xF) as usize;
+                let shift = ((extra >> 8) & 0xF) as u32;
+                let vx_val = self.state.v[vx_idx] as u32;
+                self.state.i = base + (vx_val << shift);
+                return Ok(pc + 6); // 6-byte instruction
+            }
+
+            // F042: LDIO - Vx = [I + offset] (I unchanged)
+            // Encoding: F0 42 XN NN where offset is 12-bit (NNN)
+            0x42 => {
+                let vx_idx = ((param >> 12) & 0xF) as usize;
+                let offset = (param & 0x0FFF) as u32;
+                let addr = self.state.i + offset;
+                self.state.v[vx_idx] = self.mem.read_u8(addr);
+                return Ok(pc + 4);
+            }
+
+            // F043: STIO - [I + offset] = Vx (I unchanged)
+            // Encoding: F0 43 XN NN where offset is 12-bit (NNN)
+            0x43 => {
+                let vx_idx = ((param >> 12) & 0xF) as usize;
+                let offset = (param & 0x0FFF) as u32;
+                let addr = self.state.i + offset;
+                self.mem.write_u8(addr, self.state.v[vx_idx]);
+                return Ok(pc + 4);
+            }
+
+            // F044: LDI - I = addr (full 16-bit address)
+            // Encoding: F0 44 HH LL
+            0x44 => {
+                self.state.i = param as u32;
+                return Ok(pc + 4);
+            }
+
+            // ============================================================
+            // Proof verification operations (F08X)
+            // These enable recursive proof chaining where verification
+            // is part of the proven execution.
+            // Note: Using F08X instead of F05X to avoid conflict with
+            // standard CHIP-8 Fx55 (LD [I], Vx) instruction.
+            // ============================================================
+
+            // F080: VERIFY_COMMITMENT - Verify prev epoch proof hash
+            // Reads 32 bytes from [I], compares with expected prev_proof_hash
+            // Sets VF = 1 if match, VF = 0 if mismatch
+            // Increments I by 32
+            0x80 => {
+                let mut commitment = [0u8; 32];
+                for i in 0..32 {
+                    commitment[i] = self.mem.read_u8(self.state.i + i as u32);
+                }
+
+                let expected = self.proof_ctx.prev_proof_hash;
+                let success = commitment == expected;
+
+                // Record the proof operation
+                self.proof_ctx.proof_ops.push(ProofOp::VerifyCommitment {
+                    commitment,
+                    expected,
+                    success,
+                });
+
+                // Update chain validity
+                if !success {
+                    self.proof_ctx.chain_valid = false;
+                }
+
+                self.state.v[0xF] = if success { 1 } else { 0 };
+                self.state.i = self.state.i.wrapping_add(32);
+                return Ok(pc + 4);
+            }
+
+            // F081: LOAD_EPOCH_CTX - Load epoch context into registers
+            // V0:V1 = epoch_id (16-bit)
+            // V2:V3 = start_turn (16-bit)
+            // V4:V5 = end_turn (16-bit)
+            // VF = is_genesis (1 if epoch_id == 0)
+            0x81 => {
+                let epoch_id = self.proof_ctx.epoch_id;
+                let start_turn = self.proof_ctx.start_turn;
+                let end_turn = self.proof_ctx.end_turn;
+
+                self.state.v[0] = (epoch_id >> 8) as u8;
+                self.state.v[1] = epoch_id as u8;
+                self.state.v[2] = (start_turn >> 8) as u8;
+                self.state.v[3] = start_turn as u8;
+                self.state.v[4] = (end_turn >> 8) as u8;
+                self.state.v[5] = end_turn as u8;
+                self.state.v[0xF] = if epoch_id == 0 { 1 } else { 0 };
+                return Ok(pc + 4);
+            }
+
+            // F082: STORE_STATE_HASH - Compute and store state hash at [I]
+            // Computes hash of current CPU state and writes 32 bytes to [I]
+            // Increments I by 32
+            0x82 => {
+                let hash = self.compute_state_hash();
+                let addr = self.state.i;
+
+                for (i, &byte) in hash.iter().enumerate() {
+                    self.mem.write_u8(addr + i as u32, byte);
+                }
+
+                // Record the proof operation
+                self.proof_ctx.proof_ops.push(ProofOp::StateHash { hash, addr });
+
+                self.state.i = self.state.i.wrapping_add(32);
+                return Ok(pc + 4);
+            }
+
+            // F083: COMPARE_STATE_HASH - Compare current state hash with [I]
+            // Computes hash and compares with 32 bytes at [I]
+            // Sets VF = 1 if match, VF = 0 if mismatch
+            // Increments I by 32
+            0x83 => {
+                let computed_hash = self.compute_state_hash();
+                let addr = self.state.i;
+
+                let mut stored_hash = [0u8; 32];
+                for i in 0..32 {
+                    stored_hash[i] = self.mem.read_u8(addr + i as u32);
+                }
+
+                let success = computed_hash == stored_hash;
+
+                // Record the proof operation
+                self.proof_ctx
+                    .proof_ops
+                    .push(ProofOp::StateHash { hash: computed_hash, addr });
+
+                self.state.v[0xF] = if success { 1 } else { 0 };
+                self.state.i = self.state.i.wrapping_add(32);
+                return Ok(pc + 4);
+            }
+
+            // F084: EPOCH_BOUNDARY - Signal epoch transition
+            // V0 = new epoch_id to transition to
+            // Records the epoch boundary in proof operations
+            0x84 => {
+                let new_epoch = self.state.v[0] as u32;
+                let from_epoch = self.proof_ctx.epoch_id;
+                let turn = self.proof_ctx.end_turn;
+
+                // Record the epoch boundary
+                self.proof_ctx.proof_ops.push(ProofOp::EpochBoundary {
+                    from_epoch,
+                    to_epoch: new_epoch,
+                    turn,
+                });
+
+                // Update epoch context
+                self.proof_ctx.epoch_id = new_epoch;
+                return Ok(pc + 4);
+            }
+
+            // F085: GET_CHAIN_LENGTH - Return proof chain length
+            // V0:V1 = chain length (16-bit)
+            // VF = 1 if chain is valid, 0 if broken
+            0x85 => {
+                let chain_len = self.proof_ctx.chain_length;
+                self.state.v[0] = (chain_len >> 8) as u8;
+                self.state.v[1] = chain_len as u8;
+                self.state.v[0xF] = if self.proof_ctx.chain_valid { 1 } else { 0 };
+                return Ok(pc + 4);
+            }
+
+            // ============================================================
+            // Control flow extensions (F07X) - moved from F05X
+            // ============================================================
+
+            // F070: DJNZ - Decrement Vx, jump if not zero
+            // Encoding: F0 70 0X 00 HH LL (6 bytes)
+            0x70 => {
+                let vx_idx = ((param >> 8) & 0xF) as usize;
+                self.state.v[vx_idx] = self.state.v[vx_idx].wrapping_sub(1);
+                if self.state.v[vx_idx] != 0 {
+                    let target = self.mem.read_u16(pc + 4) as u32;
+                    return Ok(target);
+                }
+                return Ok(pc + 6);
+            }
+
+            // F071: JPGT - Jump if Vx > Vy
+            // Encoding: F0 71 XY 00 HH LL (6 bytes)
+            0x71 => {
+                let vx_idx = ((param >> 12) & 0xF) as usize;
+                let vy_idx = ((param >> 8) & 0xF) as usize;
+                let target = self.mem.read_u16(pc + 4) as u32;
+                if self.state.v[vx_idx] > self.state.v[vy_idx] {
+                    return Ok(target);
+                }
+                return Ok(pc + 6);
+            }
+
+            // F072: JPLT - Jump if Vx < Vy
+            // Encoding: F0 72 XY 00 HH LL (6 bytes)
+            0x72 => {
+                let vx_idx = ((param >> 12) & 0xF) as usize;
+                let vy_idx = ((param >> 8) & 0xF) as usize;
+                let target = self.mem.read_u16(pc + 4) as u32;
+                if self.state.v[vx_idx] < self.state.v[vy_idx] {
+                    return Ok(target);
+                }
+                return Ok(pc + 6);
+            }
+
+            // ============================================================
+            // Extra math operations (F06X)
+            // ============================================================
+
+            // F060: MOD - Vx = Vx mod Vy
+            // Encoding: F0 60 XY 00
+            0x60 => {
+                let vx_idx = ((param >> 12) & 0xF) as usize;
+                let vy_idx = ((param >> 8) & 0xF) as usize;
+                let vy_val = self.state.v[vy_idx];
+                if vy_val != 0 {
+                    self.state.v[vx_idx] = self.state.v[vx_idx] % vy_val;
+                }
+                // Division by zero: leave Vx unchanged
+                return Ok(pc + 4);
+            }
+
+            // F061: NEG - Vx = -Vx (two's complement)
+            // Encoding: F0 61 0X 00
+            0x61 => {
+                let vx_idx = ((param >> 8) & 0xF) as usize;
+                self.state.v[vx_idx] = (-(self.state.v[vx_idx] as i8)) as u8;
+                return Ok(pc + 4);
+            }
+
+            // F062: ABS - Vx = |Vx| (treating as signed)
+            // Encoding: F0 62 0X 00
+            0x62 => {
+                let vx_idx = ((param >> 8) & 0xF) as usize;
+                let val = self.state.v[vx_idx] as i8;
+                self.state.v[vx_idx] = val.abs() as u8;
+                return Ok(pc + 4);
+            }
+
+            // F063: MIN - Vx = min(Vx, Vy)
+            // Encoding: F0 63 XY 00
+            0x63 => {
+                let vx_idx = ((param >> 12) & 0xF) as usize;
+                let vy_idx = ((param >> 8) & 0xF) as usize;
+                self.state.v[vx_idx] = self.state.v[vx_idx].min(self.state.v[vy_idx]);
+                return Ok(pc + 4);
+            }
+
+            // F064: MAX - Vx = max(Vx, Vy)
+            // Encoding: F0 64 XY 00
+            0x64 => {
+                let vx_idx = ((param >> 12) & 0xF) as usize;
+                let vy_idx = ((param >> 8) & 0xF) as usize;
+                self.state.v[vx_idx] = self.state.v[vx_idx].max(self.state.v[vy_idx]);
+                return Ok(pc + 4);
+            }
+
+            // F065: SGN - Vx = sign(Vx): 0xFF (-1) if negative, 0 if zero, 1 if positive
+            // Encoding: F0 65 0X 00
+            0x65 => {
+                let vx_idx = ((param >> 8) & 0xF) as usize;
+                let val = self.state.v[vx_idx] as i8;
+                self.state.v[vx_idx] = match val.cmp(&0) {
+                    std::cmp::Ordering::Less => 0xFF,
+                    std::cmp::Ordering::Equal => 0,
+                    std::cmp::Ordering::Greater => 1,
+                };
                 return Ok(pc + 4);
             }
 
@@ -1152,10 +1491,10 @@ mod tests {
     }
 
     #[test]
-    fn test_f033_div16() {
+    fn test_f03a_div16() {
         let mut vm = vm_with_program(&[
             0x60, 0x07, // LD V0, 7 (divisor)
-            0xF0, 0x33, // DIV16
+            0xF0, 0x3A, // DIV16 (0x3A to avoid conflict with BCD)
             0x00, 0x00, // V0 as divisor
         ]);
         vm.state.acc = 100; // dividend
@@ -1380,5 +1719,330 @@ mod tests {
             step(&mut vm2);
         }
         assert_eq!(vm2.state.v[0xF], 0); // Blocked
+    }
+
+    // ========================================================================
+    // Proof verification opcode tests (F05X)
+    // ========================================================================
+
+    #[test]
+    fn test_f080_verify_commitment_success() {
+        // Set up a VM with a proof context
+        let expected_hash = [0xABu8; 32];
+        let mut vm = vm_with_program(&[
+            0xA1, 0x00, // LD I, 0x100
+            0xF0, 0x80, // VERIFY_COMMITMENT
+            0x00, 0x00, // param (unused)
+        ]);
+
+        // Set the expected prev_proof_hash
+        vm.proof_ctx.prev_proof_hash = expected_hash;
+        vm.proof_ctx.chain_valid = true;
+
+        // Write matching commitment to memory at 0x100
+        for i in 0..32 {
+            vm.mem.write_u8(0x100 + i, expected_hash[i as usize]);
+        }
+
+        step(&mut vm); // LD I
+        step(&mut vm); // VERIFY_COMMITMENT
+
+        assert_eq!(vm.state.v[0xF], 1); // Verification passed
+        assert_eq!(vm.state.i, 0x100 + 32); // I incremented by 32
+        assert!(vm.proof_ctx.chain_valid); // Chain still valid
+
+        // Check proof op was recorded
+        assert_eq!(vm.proof_ctx.proof_ops.len(), 1);
+        match &vm.proof_ctx.proof_ops[0] {
+            ProofOp::VerifyCommitment { success, .. } => assert!(success),
+            _ => panic!("Expected VerifyCommitment"),
+        }
+    }
+
+    #[test]
+    fn test_f080_verify_commitment_failure() {
+        let expected_hash = [0xABu8; 32];
+        let wrong_hash = [0xCDu8; 32];
+
+        let mut vm = vm_with_program(&[
+            0xA1, 0x00, // LD I, 0x100
+            0xF0, 0x80, // VERIFY_COMMITMENT
+            0x00, 0x00,
+        ]);
+
+        vm.proof_ctx.prev_proof_hash = expected_hash;
+        vm.proof_ctx.chain_valid = true;
+
+        // Write wrong commitment to memory
+        for i in 0..32 {
+            vm.mem.write_u8(0x100 + i, wrong_hash[i as usize]);
+        }
+
+        step(&mut vm);
+        step(&mut vm);
+
+        assert_eq!(vm.state.v[0xF], 0); // Verification failed
+        assert!(!vm.proof_ctx.chain_valid); // Chain is now invalid
+    }
+
+    #[test]
+    fn test_f081_load_epoch_ctx() {
+        let mut vm = vm_with_program(&[
+            0xF0, 0x81, // LOAD_EPOCH_CTX
+            0x00, 0x00,
+        ]);
+
+        vm.proof_ctx.epoch_id = 0x1234;
+        vm.proof_ctx.start_turn = 0x5678;
+        vm.proof_ctx.end_turn = 0x9ABC;
+
+        step(&mut vm);
+
+        // Check registers contain epoch context
+        assert_eq!(vm.state.v[0], 0x12); // epoch_id high
+        assert_eq!(vm.state.v[1], 0x34); // epoch_id low
+        assert_eq!(vm.state.v[2], 0x56); // start_turn high
+        assert_eq!(vm.state.v[3], 0x78); // start_turn low
+        assert_eq!(vm.state.v[4], 0x9A); // end_turn high
+        assert_eq!(vm.state.v[5], 0xBC); // end_turn low
+        assert_eq!(vm.state.v[0xF], 0); // Not genesis (epoch_id != 0)
+    }
+
+    #[test]
+    fn test_f081_load_epoch_ctx_genesis() {
+        let mut vm = vm_with_program(&[
+            0xF0, 0x81, // LOAD_EPOCH_CTX
+            0x00, 0x00,
+        ]);
+
+        vm.proof_ctx.epoch_id = 0; // Genesis epoch
+
+        step(&mut vm);
+
+        assert_eq!(vm.state.v[0xF], 1); // Is genesis epoch
+    }
+
+    #[test]
+    fn test_f082_store_state_hash() {
+        let mut vm = vm_with_program(&[
+            0xA1, 0x00, // LD I, 0x100
+            0xF0, 0x82, // STORE_STATE_HASH
+            0x00, 0x00,
+        ]);
+
+        // Set some state
+        vm.state.v[0] = 0x42;
+        vm.state.acc = 0x1234;
+
+        let initial_i = 0x100u32;
+        step(&mut vm); // LD I
+        step(&mut vm); // STORE_STATE_HASH
+
+        // I should be incremented by 32
+        assert_eq!(vm.state.i, initial_i + 32);
+
+        // Check that a hash was written to memory
+        let mut stored_hash = [0u8; 32];
+        for i in 0..32 {
+            stored_hash[i] = vm.mem.read_u8(initial_i + i as u32);
+        }
+        // Hash should be non-zero (actual value depends on state)
+        assert!(stored_hash.iter().any(|&b| b != 0));
+
+        // Check proof op was recorded
+        assert_eq!(vm.proof_ctx.proof_ops.len(), 1);
+        matches!(&vm.proof_ctx.proof_ops[0], ProofOp::StateHash { .. });
+    }
+
+    #[test]
+    fn test_f083_compare_state_hash() {
+        // Test that compare_state_hash correctly identifies a matching hash.
+        // We manually compute and store the hash that the VM will compute,
+        // then run compare to verify it matches.
+        let mut vm = vm_with_program(&[
+            0xA1, 0x00, // LD I, 0x100
+            0xF0, 0x83, // COMPARE_STATE_HASH
+            0x00, 0x00,
+        ]);
+
+        // Set up VM state that we want to hash
+        vm.state.v[0] = 0x42;
+        vm.state.acc = 0x1234;
+
+        step(&mut vm); // LD I - now PC = 0x202, I = 0x100
+
+        // Compute what the hash will be when COMPARE_STATE_HASH executes
+        // At that point, PC will be 0x202 (after LD I)
+        let expected_hash = vm.compute_state_hash();
+
+        // Store the expected hash at 0x100
+        for (i, &byte) in expected_hash.iter().enumerate() {
+            vm.mem.write_u8(0x100 + i as u32, byte);
+        }
+
+        step(&mut vm); // COMPARE_STATE_HASH - should match
+
+        assert_eq!(vm.state.v[0xF], 1); // Hashes match
+    }
+
+    #[test]
+    fn test_f083_compare_state_hash_mismatch() {
+        let mut vm = vm_with_program(&[
+            0xA1, 0x00, // LD I, 0x100
+            0x60, 0x42, // LD V0, 0x42 (change state after hash stored)
+            0xF0, 0x83, // COMPARE_STATE_HASH
+            0x00, 0x00,
+        ]);
+
+        // Store a hash at 0x100 that won't match current state
+        for i in 0..32 {
+            vm.mem.write_u8(0x100 + i, 0xAB);
+        }
+
+        step(&mut vm); // LD I
+        step(&mut vm); // LD V0
+        step(&mut vm); // COMPARE_STATE_HASH
+
+        assert_eq!(vm.state.v[0xF], 0); // Hashes don't match
+    }
+
+    #[test]
+    fn test_f084_epoch_boundary() {
+        let mut vm = vm_with_program(&[
+            0x60, 0x05, // LD V0, 5 (new epoch ID)
+            0xF0, 0x84, // EPOCH_BOUNDARY
+            0x00, 0x00,
+        ]);
+
+        vm.proof_ctx.epoch_id = 3;
+        vm.proof_ctx.end_turn = 100;
+
+        step(&mut vm); // LD V0
+        step(&mut vm); // EPOCH_BOUNDARY
+
+        assert_eq!(vm.proof_ctx.epoch_id, 5); // Updated to new epoch
+
+        // Check proof op was recorded
+        assert_eq!(vm.proof_ctx.proof_ops.len(), 1);
+        match &vm.proof_ctx.proof_ops[0] {
+            ProofOp::EpochBoundary { from_epoch, to_epoch, turn } => {
+                assert_eq!(*from_epoch, 3);
+                assert_eq!(*to_epoch, 5);
+                assert_eq!(*turn, 100);
+            }
+            _ => panic!("Expected EpochBoundary"),
+        }
+    }
+
+    #[test]
+    fn test_f085_get_chain_length() {
+        let mut vm = vm_with_program(&[
+            0xF0, 0x85, // GET_CHAIN_LENGTH
+            0x00, 0x00,
+        ]);
+
+        vm.proof_ctx.chain_length = 0x1234;
+        vm.proof_ctx.chain_valid = true;
+
+        step(&mut vm);
+
+        assert_eq!(vm.state.v[0], 0x12); // chain_length high
+        assert_eq!(vm.state.v[1], 0x34); // chain_length low
+        assert_eq!(vm.state.v[0xF], 1); // Chain is valid
+    }
+
+    #[test]
+    fn test_f085_get_chain_length_invalid() {
+        let mut vm = vm_with_program(&[
+            0xF0, 0x85, // GET_CHAIN_LENGTH
+            0x00, 0x00,
+        ]);
+
+        vm.proof_ctx.chain_length = 5;
+        vm.proof_ctx.chain_valid = false;
+
+        step(&mut vm);
+
+        assert_eq!(vm.state.v[0xF], 0); // Chain is invalid
+    }
+
+    // ========================================================================
+    // Control flow extension tests (F07X - moved from F05X)
+    // ========================================================================
+
+    #[test]
+    fn test_f070_djnz() {
+        let mut vm = vm_with_program(&[
+            0x60, 0x03, // LD V0, 3
+            0xF0, 0x70, // DJNZ V0
+            0x00, 0x00, // param
+            0x02, 0x02, // target = 0x202 (loop back)
+        ]);
+
+        step(&mut vm); // LD V0 (V0 = 3)
+        assert_eq!(vm.state.v[0], 3);
+
+        step(&mut vm); // DJNZ (V0 = 2, jump to 0x202)
+        assert_eq!(vm.state.v[0], 2);
+        assert_eq!(vm.state.pc, 0x202);
+
+        step(&mut vm); // DJNZ (V0 = 1, jump to 0x202)
+        assert_eq!(vm.state.v[0], 1);
+        assert_eq!(vm.state.pc, 0x202);
+
+        step(&mut vm); // DJNZ (V0 = 0, no jump, pc += 6)
+        assert_eq!(vm.state.v[0], 0);
+        assert_eq!(vm.state.pc, 0x208);
+    }
+
+    #[test]
+    fn test_f071_jpgt() {
+        let mut vm = vm_with_program(&[
+            0x60, 0x10, // LD V0, 16
+            0x61, 0x05, // LD V1, 5
+            0xF0, 0x71, // JPGT V0, V1
+            0x01, 0x00, // param (V0 vs V1)
+            0x02, 0x20, // target = 0x220
+        ]);
+
+        step(&mut vm); // LD V0
+        step(&mut vm); // LD V1
+        step(&mut vm); // JPGT (16 > 5, should jump)
+
+        assert_eq!(vm.state.pc, 0x220); // Jumped
+    }
+
+    #[test]
+    fn test_f071_jpgt_no_jump() {
+        let mut vm = vm_with_program(&[
+            0x60, 0x05, // LD V0, 5
+            0x61, 0x10, // LD V1, 16
+            0xF0, 0x71, // JPGT V0, V1
+            0x01, 0x00, // param
+            0x02, 0x20, // target
+        ]);
+
+        step(&mut vm); // LD V0
+        step(&mut vm); // LD V1
+        step(&mut vm); // JPGT (5 > 16 is false, no jump)
+
+        assert_eq!(vm.state.pc, 0x20A); // PC + 6 (no jump)
+    }
+
+    #[test]
+    fn test_f072_jplt() {
+        let mut vm = vm_with_program(&[
+            0x60, 0x05, // LD V0, 5
+            0x61, 0x10, // LD V1, 16
+            0xF0, 0x72, // JPLT V0, V1
+            0x01, 0x00, // param
+            0x02, 0x30, // target = 0x230
+        ]);
+
+        step(&mut vm); // LD V0
+        step(&mut vm); // LD V1
+        step(&mut vm); // JPLT (5 < 16, should jump)
+
+        assert_eq!(vm.state.pc, 0x230); // Jumped
     }
 }

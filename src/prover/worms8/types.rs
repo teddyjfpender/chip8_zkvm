@@ -351,6 +351,120 @@ pub struct Worms8Proof {
     pub pow_nonce: u64,
 }
 
+/// Public data for an epoch proof (extends Worms8PublicData with epoch context).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EpochPublicData {
+    /// Epoch identifier (0 = genesis).
+    pub epoch_id: u32,
+    /// Starting turn number for this epoch.
+    pub start_turn: u32,
+    /// Ending turn number for this epoch.
+    pub end_turn: u32,
+    /// Hash of game state at epoch start.
+    pub start_state_hash: [u8; 32],
+    /// Hash of game state at epoch end.
+    pub end_state_hash: [u8; 32],
+    /// Hash of the previous epoch's proof (all zeros for genesis).
+    pub prev_proof_hash: [u8; 32],
+    /// Merkle root of all inputs during this epoch.
+    pub input_commitment: [u8; 32],
+    /// Base public data (CPU state, register values, etc.).
+    pub base: Worms8PublicData,
+}
+
+impl EpochPublicData {
+    /// Check if this is the genesis epoch.
+    pub fn is_genesis(&self) -> bool {
+        self.epoch_id == 0
+    }
+
+    /// Mix epoch public data into the Fiat-Shamir channel.
+    pub fn mix_into(&self, channel: &mut Channel) {
+        use stwo::core::channel::Channel as ChannelTrait;
+
+        // Epoch-specific data
+        channel.mix_u64(self.epoch_id as u64);
+        channel.mix_u64(self.start_turn as u64);
+        channel.mix_u64(self.end_turn as u64);
+
+        // State hashes
+        for chunk in self.start_state_hash.chunks(8) {
+            let mut bytes = [0u8; 8];
+            bytes[..chunk.len()].copy_from_slice(chunk);
+            channel.mix_u64(u64::from_le_bytes(bytes));
+        }
+        for chunk in self.end_state_hash.chunks(8) {
+            let mut bytes = [0u8; 8];
+            bytes[..chunk.len()].copy_from_slice(chunk);
+            channel.mix_u64(u64::from_le_bytes(bytes));
+        }
+
+        // Previous proof hash (for chain linkage)
+        for chunk in self.prev_proof_hash.chunks(8) {
+            let mut bytes = [0u8; 8];
+            bytes[..chunk.len()].copy_from_slice(chunk);
+            channel.mix_u64(u64::from_le_bytes(bytes));
+        }
+
+        // Input commitment
+        for chunk in self.input_commitment.chunks(8) {
+            let mut bytes = [0u8; 8];
+            bytes[..chunk.len()].copy_from_slice(chunk);
+            channel.mix_u64(u64::from_le_bytes(bytes));
+        }
+
+        // Mix base public data
+        self.base.mix_into(channel);
+    }
+
+    /// Compute the epoch's commitment hash (for proof chaining).
+    pub fn commitment_hash(&self) -> [u8; 32] {
+        use blake2::{Blake2s256, Digest};
+
+        let mut hasher = Blake2s256::new();
+        hasher.update(&self.epoch_id.to_le_bytes());
+        hasher.update(&self.start_turn.to_le_bytes());
+        hasher.update(&self.end_turn.to_le_bytes());
+        hasher.update(&self.start_state_hash);
+        hasher.update(&self.end_state_hash);
+        hasher.update(&self.prev_proof_hash);
+        hasher.update(&self.input_commitment);
+        hasher.update(&self.base.rom_commitment);
+        hasher.update(&self.base.num_steps.to_le_bytes());
+
+        hasher.finalize().into()
+    }
+}
+
+/// An epoch proof bundle containing all data needed for verification.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EpochProof {
+    /// Epoch-specific public data.
+    pub epoch_data: EpochPublicData,
+    /// Component size claims.
+    pub claim: Worms8Claim,
+    /// Interaction claims for LogUp.
+    pub interaction_claim: Worms8InteractionClaim,
+    /// Serialized STARK proof.
+    pub stark_proof_bytes: Vec<u8>,
+    /// Proof of work nonce.
+    pub pow_nonce: u64,
+}
+
+impl EpochProof {
+    /// Compute this proof's hash (used as prev_proof_hash in the next epoch).
+    pub fn proof_hash(&self) -> [u8; 32] {
+        use blake2::{Blake2s256, Digest};
+
+        let mut hasher = Blake2s256::new();
+        hasher.update(&self.epoch_data.commitment_hash());
+        hasher.update(&self.stark_proof_bytes);
+        hasher.update(&self.pow_nonce.to_le_bytes());
+
+        hasher.finalize().into()
+    }
+}
+
 /// Error type for WORMS-8 proving/verification.
 #[derive(Debug, thiserror::Error)]
 pub enum Worms8ProverError {

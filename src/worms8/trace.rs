@@ -102,6 +102,40 @@ pub struct InputOp {
     pub command: Option<u8>,
 }
 
+/// Proof verification operation record.
+///
+/// Records when the VM executes a proof verification opcode,
+/// enabling recursive proof chaining where verification is
+/// part of the proven execution.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ProofOp {
+    /// Verify a previous epoch's proof commitment.
+    VerifyCommitment {
+        /// The commitment hash that was checked (32 bytes).
+        commitment: [u8; 32],
+        /// Expected hash from the proof context.
+        expected: [u8; 32],
+        /// Whether verification succeeded.
+        success: bool,
+    },
+    /// State hash computation at epoch boundary.
+    StateHash {
+        /// The computed state hash.
+        hash: [u8; 32],
+        /// Memory address where hash was stored/compared.
+        addr: u32,
+    },
+    /// Epoch boundary marker.
+    EpochBoundary {
+        /// Previous epoch ID.
+        from_epoch: u32,
+        /// New epoch ID.
+        to_epoch: u32,
+        /// Turn number at boundary.
+        turn: u32,
+    },
+}
+
 /// Single step witness (all operations in one instruction/frame).
 #[derive(Clone, Debug)]
 pub struct StepWitness {
@@ -111,6 +145,8 @@ pub struct StepWitness {
     pub state_before: Worms8State,
     /// Opcode executed.
     pub opcode: u16,
+    /// Turn number this step belongs to (for epoch filtering).
+    pub turn_number: u32,
     /// Memory operations.
     pub mem_ops: Vec<MemOp>,
     /// Display operations.
@@ -123,6 +159,8 @@ pub struct StepWitness {
     pub rng_ops: Vec<RngOp>,
     /// Input state.
     pub input: Option<InputOp>,
+    /// Proof verification operations (for recursive proof chaining).
+    pub proof_ops: Vec<ProofOp>,
 }
 
 impl Default for StepWitness {
@@ -131,12 +169,14 @@ impl Default for StepWitness {
             step_number: 0,
             state_before: Worms8State::default(),
             opcode: 0,
+            turn_number: 0,
             mem_ops: Vec::new(),
             display_ops: Vec::new(),
             terrain_ops: Vec::new(),
             physics_ops: Vec::new(),
             rng_ops: Vec::new(),
             input: None,
+            proof_ops: Vec::new(),
         }
     }
 }
@@ -152,8 +192,26 @@ impl StepWitness {
         Self {
             step_number,
             state_before,
+            turn_number: 0,
+            proof_ops: Vec::new(),
             ..Default::default()
         }
+    }
+
+    /// Create a witness with step number, state, and turn number.
+    pub fn with_turn(step_number: u64, state_before: Worms8State, turn_number: u32) -> Self {
+        Self {
+            step_number,
+            state_before,
+            turn_number,
+            proof_ops: Vec::new(),
+            ..Default::default()
+        }
+    }
+
+    /// Record a proof verification operation.
+    pub fn record_proof(&mut self, op: ProofOp) {
+        self.proof_ops.push(op);
     }
 
     /// Clear all recorded operations.
@@ -165,6 +223,7 @@ impl StepWitness {
         self.physics_ops.clear();
         self.rng_ops.clear();
         self.input = None;
+        self.proof_ops.clear();
     }
 
     /// Record a memory read.
@@ -225,6 +284,7 @@ impl StepWitness {
             || !self.terrain_ops.is_empty()
             || !self.physics_ops.is_empty()
             || !self.rng_ops.is_empty()
+            || !self.proof_ops.is_empty()
     }
 
     /// Count total operations.
@@ -234,6 +294,7 @@ impl StepWitness {
             + self.terrain_ops.len()
             + self.physics_ops.len()
             + self.rng_ops.len()
+            + self.proof_ops.len()
     }
 }
 
@@ -440,6 +501,8 @@ pub struct TraceStats {
     pub physics_ops: usize,
     /// Total RNG calls.
     pub rng_ops: usize,
+    /// Total proof verification operations.
+    pub proof_ops: usize,
     /// Unique memory addresses accessed.
     pub unique_addresses: usize,
 }
@@ -466,6 +529,7 @@ impl TraceStats {
             stats.terrain_ops += step.terrain_ops.len();
             stats.physics_ops += step.physics_ops.len();
             stats.rng_ops += step.rng_ops.len();
+            stats.proof_ops += step.proof_ops.len();
         }
 
         stats.unique_addresses = addresses.len();
