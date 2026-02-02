@@ -94,19 +94,65 @@
 //! - Alive worm count per team (colored dots)
 //! - Additional game state information
 //!
-//! # Zero-Knowledge Proving
+//! # Trace Recording and Dumping
 //!
-//! Game sessions can be converted to provable traces:
+//! Game sessions can record full execution traces for benchmarking, profiling,
+//! and zero-knowledge proof generation. This is useful for:
+//!
+//! - **Benchmarking**: Measure proving performance with real game traces
+//! - **Profiling**: Analyze Stwo prover behavior with realistic workloads
+//! - **Reproducibility**: Replay exact game sessions for debugging
+//! - **ZK Proving**: Generate proofs of game outcomes
+//!
+//! ## Command Line Usage
+//!
+//! ```bash
+//! # Dump trace to file for later benchmarking
+//! cargo run --features "ui,stwo" -- play-worms8 --dump-trace game.trace
+//!
+//! # Generate proof directly after playing
+//! cargo run --features "ui,stwo" -- play-worms8 --prove
+//!
+//! # Both dump and prove
+//! cargo run --features "ui,stwo" -- play-worms8 --dump-trace game.trace --prove
+//! ```
+//!
+//! ## Programmatic Usage
 //!
 //! ```ignore
-//! use chip8_stwo_vm::worms8_ui::generate_game_trace;
+//! use chip8_stwo_vm::worms8_ui::{play_worms8, Worms8PlayConfig};
+//! use minifb::Scale;
 //!
-//! // After game ends...
-//! let trace = generate_game_trace(&game);
+//! let config = Worms8PlayConfig {
+//!     num_teams: 2,
+//!     worms_per_team: 3,
+//!     seed: 0xDEADBEEF,
+//!     scale: Scale::X2,
+//!     debug: false,
+//!     record_trace: true,  // Enable trace recording
+//! };
 //!
-//! // Generate ZK proof of the game outcome
-//! let proof = prove_execution(&trace, &[]).unwrap();
+//! let session = play_worms8(config).unwrap();
+//!
+//! // Access the recorded trace (requires stwo feature)
+//! #[cfg(feature = "stwo")]
+//! if let Some(trace) = session.trace {
+//!     // Serialize for benchmarking
+//!     let bytes = bincode::serialize(&trace).unwrap();
+//!     std::fs::write("game.trace", bytes).unwrap();
+//!
+//!     // Or generate a proof directly
+//!     let proof = prove_execution(&trace, &[]).unwrap();
+//! }
 //! ```
+//!
+//! ## Trace Contents
+//!
+//! Each recorded step includes:
+//! - **State before**: Full VM state (registers, flags, PC)
+//! - **Opcode**: Encoded game phase and input flags
+//! - **Turn number**: For epoch-based incremental proving
+//! - **State after**: Updated VM state
 //!
 //! This enables trustless verification of game results for tournaments
 //! or competitive play.
@@ -278,18 +324,44 @@ impl Default for KeyMap {
 }
 
 /// Configuration for interactive play.
+///
+/// # Example
+///
+/// ```ignore
+/// let config = Worms8PlayConfig {
+///     num_teams: 2,
+///     worms_per_team: 3,
+///     seed: 0xDEADBEEF,
+///     scale: Scale::X2,
+///     debug: false,
+///     record_trace: true,  // Enable for benchmarking/proving
+/// };
+/// ```
 #[derive(Clone)]
 pub struct Worms8PlayConfig {
     /// Number of teams (2-4).
     pub num_teams: u8,
-    /// Worms per team.
+    /// Worms per team (1-5).
     pub worms_per_team: u8,
-    /// Random seed for determinism.
+    /// Random seed for deterministic terrain generation and game logic.
     pub seed: u32,
-    /// Window scale factor.
+    /// Window scale factor (X1=320x200, X2=640x400, etc.).
     pub scale: Scale,
-    /// Enable debug overlay.
+    /// Enable debug overlay showing worm counts and game state.
     pub debug: bool,
+    /// Record full execution trace for proving/benchmarking.
+    ///
+    /// When enabled, the game loop records a [`StepWitness`] for each frame,
+    /// capturing the full VM state before and after each step. This enables:
+    ///
+    /// - **Trace dumping**: Save traces to files for benchmarking Stwo prover
+    /// - **ZK proving**: Generate proofs of game outcomes
+    /// - **Epoch proving**: Support incremental proving with turn boundaries
+    ///
+    /// Requires the `stwo` feature to be enabled.
+    ///
+    /// [`StepWitness`]: crate::worms8::trace::StepWitness
+    pub record_trace: bool,
 }
 
 impl Default for Worms8PlayConfig {
@@ -300,20 +372,55 @@ impl Default for Worms8PlayConfig {
             seed: 0xDEADBEEF,
             scale: Scale::X2,
             debug: false,
+            record_trace: false,
         }
     }
 }
 
 /// Result of a game session.
+///
+/// Contains game outcome and optionally the full execution trace for
+/// benchmarking, proving, or replay.
+///
+/// # Example
+///
+/// ```ignore
+/// let session = play_worms8(config)?;
+///
+/// println!("Game lasted {} frames", session.frames);
+/// if let Some(winner) = session.winner {
+///     println!("Team {} wins!", winner + 1);
+/// }
+///
+/// // Access trace for proving (requires stwo feature)
+/// #[cfg(feature = "stwo")]
+/// if let Some(trace) = &session.trace {
+///     println!("Recorded {} steps", trace.steps.len());
+/// }
+/// ```
 pub struct Worms8Session {
-    /// Total frames played.
+    /// Total frames played during the game session.
     pub frames: u64,
-    /// Winning team (if any).
+    /// Winning team index (0-3), or None if game ended early/draw.
     pub winner: Option<u8>,
-    /// Random seed used.
+    /// Random seed used for this game (enables deterministic replay).
     pub seed: u32,
-    /// Final game state (for potential replay/proving).
+    /// Snapshot of final game state (phase, team, worm positions).
     pub final_state: GameSnapshot,
+    /// Full execution trace for ZK proving and benchmarking.
+    ///
+    /// Present only when:
+    /// 1. The `stwo` feature is enabled, AND
+    /// 2. `record_trace` was set to `true` in the config
+    ///
+    /// The trace can be:
+    /// - Serialized with bincode for benchmarking (`--dump-trace`)
+    /// - Passed directly to `prove_execution()` for ZK proving
+    ///
+    /// Each step contains the VM state, opcode, and turn number,
+    /// enabling epoch-based incremental proving.
+    #[cfg(feature = "stwo")]
+    pub trace: Option<Worms8Trace>,
 }
 
 /// Snapshot of game state for replay.
@@ -348,6 +455,25 @@ pub fn play_worms8(config: Worms8PlayConfig) -> Result<Worms8Session, String> {
     // Create display buffer
     let mut display = Display::new();
 
+    // Initialize trace recording if enabled
+    #[cfg(feature = "stwo")]
+    let mut trace = if config.record_trace {
+        use crate::worms8::state::Worms8State;
+        use blake2::{Blake2s256, Digest};
+
+        let mut hasher = Blake2s256::new();
+        hasher.update(b"WORMS8_GAME_TRACE");
+        hasher.update(&config.seed.to_le_bytes());
+        hasher.update(&config.num_teams.to_le_bytes());
+        hasher.update(&config.worms_per_team.to_le_bytes());
+        let rom_hash: [u8; 32] = hasher.finalize().into();
+
+        let initial_state = Worms8State::default();
+        Some(Worms8Trace::new(config.seed, rom_hash, initial_state))
+    } else {
+        None
+    };
+
     let keymap = KeyMap::default();
     let mut frames: u64 = 0;
     let mut fire_held = false;
@@ -357,8 +483,28 @@ pub fn play_worms8(config: Worms8PlayConfig) -> Result<Worms8Session, String> {
         // Handle input
         handle_input(&mut game, &window, &keymap, &mut fire_held);
 
+        // Record state before update (for trace)
+        #[cfg(feature = "stwo")]
+        let state_before = if trace.is_some() {
+            Some(game_state_to_vm_state(&game, frames))
+        } else {
+            None
+        };
+
         // Update game state
         game.update();
+
+        // Record step to trace
+        #[cfg(feature = "stwo")]
+        if let (Some(ref mut t), Some(state_before)) = (&mut trace, state_before) {
+            let mut witness = StepWitness::with_state(frames, state_before);
+            // Encode game phase and input as opcode for trace purposes
+            witness.opcode = encode_game_step(&game, fire_held);
+            witness.turn_number = game.turn_number;
+
+            let state_after = game_state_to_vm_state(&game, frames + 1);
+            t.add_step(witness, state_after);
+        }
 
         // Render
         render_game(&game, &mut display, config.debug);
@@ -387,6 +533,13 @@ pub fn play_worms8(config: Worms8PlayConfig) -> Result<Worms8Session, String> {
         }
     }
 
+    // Finalize trace
+    #[cfg(feature = "stwo")]
+    if let Some(ref mut t) = trace {
+        let final_state = game_state_to_vm_state(&game, frames);
+        t.finalize(final_state, frames, game.winner);
+    }
+
     // Create snapshot
     let snapshot = GameSnapshot {
         phase: game.phase,
@@ -402,7 +555,51 @@ pub fn play_worms8(config: Worms8PlayConfig) -> Result<Worms8Session, String> {
         winner: game.winner,
         seed: config.seed,
         final_state: snapshot,
+        #[cfg(feature = "stwo")]
+        trace,
     })
+}
+
+/// Convert game state to VM state for trace recording.
+#[cfg(feature = "stwo")]
+fn game_state_to_vm_state(game: &Game, frame: u64) -> crate::worms8::state::Worms8State {
+    use crate::worms8::state::Worms8State;
+
+    let mut state = Worms8State::default();
+
+    // Encode game state into VM registers
+    state.pc = (0x200 + (frame * 2) as u32) & 0xFFFF; // Simulated PC
+    state.v[0] = game.current_team;
+    state.v[1] = game.phase as u8;
+    state.v[2] = (game.turn_number & 0xFF) as u8;
+    state.v[3] = ((game.turn_number >> 8) & 0xFF) as u8;
+    state.v[4] = game.fire_power;
+    state.v[5] = game.selected_weapon as u8;
+    state.v[6] = if game.charging { 1 } else { 0 };
+
+    // Encode active worm position
+    if let Some(worm) = game.active_worm() {
+        state.x[0] = worm.x as u16;
+        state.x[1] = worm.y as u16;
+        state.v[7] = worm.health;
+        state.v[8] = worm.aim_angle;
+    }
+
+    // Encode projectile count and wind
+    state.v[9] = game.projectiles.projectiles.iter().filter(|p| p.active).count() as u8;
+    state.acc = (game.wind() as i16 as u16).wrapping_add(128);
+
+    state
+}
+
+/// Encode a game step as an opcode for trace purposes.
+#[cfg(feature = "stwo")]
+fn encode_game_step(game: &Game, fire_held: bool) -> u16 {
+    // Encode phase in high byte, flags in low byte
+    let phase_byte = (game.phase as u8) << 4;
+    let flags_byte = if fire_held { 0x01 } else { 0x00 }
+        | if game.charging { 0x02 } else { 0x00 };
+    ((phase_byte as u16) << 8) | (flags_byte as u16)
 }
 
 /// Handle keyboard input.

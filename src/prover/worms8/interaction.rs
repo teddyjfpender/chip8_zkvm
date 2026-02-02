@@ -7,6 +7,8 @@
 //!
 //! Following stark-v pattern: Uses the SAME relation objects as the evaluators.
 
+use tracing::{info, info_span, instrument};
+
 use num_traits::Zero;
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
@@ -46,30 +48,47 @@ const MIN_LOG_SIZE: u32 = 4;
 ///
 /// Uses the SAME LookupElements (relations) as the evaluators to ensure
 /// denominators match exactly.
+#[instrument(skip(raw_traces, lookup_elements))]
 pub fn generate_interaction_trace(
     raw_traces: &Worms8RawTraces,
     lookup_elements: &Worms8LookupElements,
 ) -> Worms8InteractionTraceResult {
-    // Generate memory interaction trace
-    let (memory_trace, memory_sum) = generate_memory_interaction(
-        &raw_traces.memory,
-        raw_traces.memory_log_size,
-        &lookup_elements.memory,
+    info!(
+        memory_log_size = raw_traces.memory_log_size,
+        display_log_size = raw_traces.display_log_size,
+        terrain_log_size = raw_traces.terrain_log_size,
+        "Generating LogUp interaction traces"
     );
+
+    // Generate memory interaction trace
+    let (memory_trace, memory_sum) = {
+        let _span = info_span!("memory_interaction").entered();
+        generate_memory_interaction(
+            &raw_traces.memory,
+            raw_traces.memory_log_size,
+            &lookup_elements.memory,
+        )
+    };
 
     // Generate display interaction trace
-    let (display_trace, display_sum) = generate_display_interaction(
-        &raw_traces.display,
-        raw_traces.display_log_size,
-        &lookup_elements.display,
-    );
+    let (display_trace, display_sum) = {
+        let _span = info_span!("display_interaction").entered();
+        generate_display_interaction(
+            &raw_traces.display,
+            raw_traces.display_log_size,
+            &lookup_elements.display,
+        )
+    };
 
     // Generate terrain interaction trace
-    let (terrain_trace, terrain_sum) = generate_terrain_interaction(
-        &raw_traces.terrain,
-        raw_traces.terrain_log_size,
-        &lookup_elements.terrain,
-    );
+    let (terrain_trace, terrain_sum) = {
+        let _span = info_span!("terrain_interaction").entered();
+        generate_terrain_interaction(
+            &raw_traces.terrain,
+            raw_traces.terrain_log_size,
+            &lookup_elements.terrain,
+        )
+    };
 
     // Compute CPU consumption sum (consumes -1 per entry in all tables)
     //

@@ -247,7 +247,7 @@ fn bench_proving_frequency(c: &mut Criterion) {
 
 use chip8_stwo_vm::worms8::vm::Worms8;
 use chip8_stwo_vm::worms8::trace::{Trace as Worms8Trace, StepWitness};
-use chip8_stwo_vm::worms8::asm::{Epoch, EpochConfig, EpochManager};
+use chip8_stwo_vm::worms8::asm::Epoch;
 use chip8_stwo_vm::prover::worms8::{
     prove::prove_execution as worms8_prove,
     prove::prove_epoch,
@@ -634,4 +634,119 @@ criterion_group!(
     bench_worms8_epoch_frequency,
 );
 
-criterion_main!(benches, worms8_benches, worms8_epoch_benches);
+// ============================================
+// Game Trace Benchmarks (from dumped files)
+// ============================================
+
+/// Benchmark proving with a real game trace dumped from play-worms8.
+///
+/// To generate a trace file:
+/// ```bash
+/// cargo run --features "ui,stwo" --release -- play-worms8 --dump-trace game.trace
+/// ```
+///
+/// Then run benchmarks:
+/// ```bash
+/// cargo bench --features stwo -- game_trace
+/// ```
+fn bench_game_trace_proving(c: &mut Criterion) {
+    let trace_path = "game.trace";
+    if !std::path::Path::new(trace_path).exists() {
+        println!("Skipping game trace benchmark - no game.trace file found");
+        println!("Generate one with: cargo run --features \"ui,stwo\" -- play-worms8 --dump-trace game.trace");
+        return;
+    }
+
+    println!("\n========================================");
+    println!("Game Trace Proving Benchmark");
+    println!("========================================\n");
+
+    // Load the trace
+    let trace_bytes = std::fs::read(trace_path).expect("Failed to read game.trace");
+    let trace: Worms8Trace = bincode::deserialize(&trace_bytes).expect("Failed to deserialize trace");
+
+    println!("Loaded game trace:");
+    println!("  - Steps: {}", trace.steps.len());
+    println!("  - Total mem ops: {}", trace.total_mem_ops());
+    println!("  - Total display ops: {}", trace.total_display_ops());
+    println!("  - Total terrain ops: {}", trace.total_terrain_ops());
+
+    let rom: Vec<u8> = Vec::new(); // Empty ROM for synthetic traces
+
+    let mut group = c.benchmark_group("game_trace");
+    group.sample_size(10); // Fewer samples for long traces
+
+    group.throughput(Throughput::Elements(trace.steps.len() as u64));
+    group.bench_function("prove_full_game", |b| {
+        b.iter(|| black_box(worms8_prove(&trace, &rom).unwrap()));
+    });
+
+    // Also measure verification
+    let proof = worms8_prove(&trace, &rom).expect("Proof generation failed");
+    group.bench_function("verify_full_game", |b| {
+        b.iter(|| black_box(worms8_verify(&proof, &rom).unwrap()));
+    });
+
+    group.finish();
+
+    println!("\n========================================\n");
+}
+
+/// Frequency benchmark for game traces with detailed breakdown.
+fn bench_game_trace_frequency(c: &mut Criterion) {
+    let trace_path = "game.trace";
+    if !std::path::Path::new(trace_path).exists() {
+        return;
+    }
+
+    let trace_bytes = std::fs::read(trace_path).expect("Failed to read game.trace");
+    let trace: Worms8Trace = bincode::deserialize(&trace_bytes).expect("Failed to deserialize trace");
+    let rom: Vec<u8> = Vec::new();
+
+    println!("\n========================================");
+    println!("Game Trace Proving Frequency");
+    println!("========================================\n");
+
+    // Warmup
+    let _ = worms8_prove(&trace, &rom).unwrap();
+
+    // Measure
+    let iterations = 3;
+    let mut total_duration = Duration::ZERO;
+
+    for _ in 0..iterations {
+        let start = Instant::now();
+        let _ = worms8_prove(&trace, &rom).unwrap();
+        total_duration += start.elapsed();
+    }
+
+    let avg_secs = total_duration.as_secs_f64() / iterations as f64;
+    let steps = trace.steps.len() as f64;
+    let prove_hz = (steps / avg_secs).ceil() as u64;
+    let prove_khz = prove_hz as f64 / 1_000.0;
+
+    println!(
+        "  {steps:>6} steps:  {prove_khz:>8.3} kHz  ({avg_secs:.4}s)",
+        steps = trace.steps.len(),
+    );
+    println!();
+    println!("  Trace complexity:");
+    println!("    - Memory ops: {}", trace.total_mem_ops());
+    println!("    - Display ops: {}", trace.total_display_ops());
+    println!("    - Terrain ops: {}", trace.total_terrain_ops());
+
+    println!("\n========================================\n");
+
+    // Register as criterion benchmark
+    c.bench_function("game_trace_frequency_report", |b| {
+        b.iter(|| black_box(worms8_prove(&trace, &rom).unwrap()));
+    });
+}
+
+criterion_group!(
+    game_trace_benches,
+    bench_game_trace_proving,
+    bench_game_trace_frequency,
+);
+
+criterion_main!(benches, worms8_benches, worms8_epoch_benches, game_trace_benches);

@@ -5,10 +5,14 @@
 //! - ACC: 16-bit accumulator (for 16-bit math results)
 //! - FLAGS: 8-bit flags register (Zero, Carry, Negative, Overflow)
 
+#[cfg(feature = "stwo")]
+use serde::{Deserialize, Serialize};
+
 use super::memory::PROGRAM_START;
 
 /// CPU flags register bits.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "stwo", derive(Serialize, Deserialize))]
 pub struct Flags {
     /// Zero flag - set when result is zero
     pub zero: bool,
@@ -60,6 +64,7 @@ impl Flags {
 
 /// WORMS-8 CPU state.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "stwo", derive(Serialize, Deserialize))]
 pub struct Worms8State {
     /// Program counter (17-bit addressable, but stored in 32-bit for simplicity)
     pub pc: u32,

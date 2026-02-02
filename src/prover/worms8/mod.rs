@@ -34,8 +34,10 @@
 
 pub mod columns;
 pub mod components;
+pub mod game_state;
 pub mod incremental;
 pub mod interaction;
+pub mod profiling;
 pub mod prove;
 pub mod relations;
 pub mod trace_gen;

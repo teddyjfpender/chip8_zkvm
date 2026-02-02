@@ -8,6 +8,8 @@
 //! 5. Generate interaction traces (LogUp)
 //! 6. Generate STARK proof
 
+use tracing::{info, info_span, instrument};
+
 use stwo::core::channel::{Blake2sChannel, Channel as ChannelTrait};
 use stwo::core::fields::m31::BaseField;
 use stwo::core::poly::circle::CanonicCoset;
@@ -37,12 +39,25 @@ use crate::worms8::asm::Epoch;
 ///
 /// # Returns
 /// A `Worms8Proof` containing the STARK proof and public data.
+#[instrument(skip(trace, rom), fields(steps = trace.steps.len()))]
 pub fn prove_execution(trace: &Worms8Trace, rom: &[u8]) -> Result<Worms8Proof, Worms8ProverError> {
+    info!("Starting proof generation for {} steps", trace.steps.len());
+
     // Step 1: Generate raw traces (columnar format)
-    let (raw_traces, public_data) = generate_traces(trace, rom)?;
+    let (raw_traces, public_data) = {
+        let _span = info_span!("generate_traces").entered();
+        generate_traces(trace, rom)?
+    };
 
     // Step 2: Create claim (trace sizes)
     let claim = create_claim(&raw_traces);
+    info!(
+        cpu_log_size = claim.cpu_log_size,
+        memory_log_size = claim.memory_log_size,
+        display_log_size = claim.display_log_size,
+        terrain_log_size = claim.terrain_log_size,
+        "Trace sizes computed"
+    );
 
     // Step 3: Get config and compute max log size
     let config = default_pcs_config();
@@ -53,11 +68,14 @@ pub fn prove_execution(trace: &Worms8Trace, rom: &[u8]) -> Result<Worms8Proof, W
         .max(claim.terrain_log_size);
 
     // Step 4: Precompute twiddles for FFT
-    let twiddles = SimdBackend::precompute_twiddles(
-        CanonicCoset::new(log_size + 2 + config.fri_config.log_blowup_factor)
-            .circle_domain()
-            .half_coset,
-    );
+    let twiddles = {
+        let _span = info_span!("precompute_twiddles", log_size = log_size).entered();
+        SimdBackend::precompute_twiddles(
+            CanonicCoset::new(log_size + 2 + config.fri_config.log_blowup_factor)
+                .circle_domain()
+                .half_coset,
+        )
+    };
 
     // Step 5: Setup Fiat-Shamir channel and commitment scheme
     let channel = &mut Blake2sChannel::default();
@@ -69,35 +87,49 @@ pub fn prove_execution(trace: &Worms8Trace, rom: &[u8]) -> Result<Worms8Proof, W
     public_data.mix_into(channel);
 
     // Step 7: Convert raw traces to CircleEvaluations and commit
-    let cpu_evals = raw_traces_to_circle_evals(&raw_traces.cpu, claim.cpu_log_size);
-    let memory_evals = raw_traces_to_circle_evals(&raw_traces.memory, claim.memory_log_size);
-    let display_evals = raw_traces_to_circle_evals(&raw_traces.display, claim.display_log_size);
-    let terrain_evals = raw_traces_to_circle_evals(&raw_traces.terrain, claim.terrain_log_size);
+    let (cpu_evals, memory_evals, display_evals, terrain_evals) = {
+        let _span = info_span!("convert_to_circle_evals").entered();
+        let cpu = raw_traces_to_circle_evals(&raw_traces.cpu, claim.cpu_log_size);
+        let memory = raw_traces_to_circle_evals(&raw_traces.memory, claim.memory_log_size);
+        let display = raw_traces_to_circle_evals(&raw_traces.display, claim.display_log_size);
+        let terrain = raw_traces_to_circle_evals(&raw_traces.terrain, claim.terrain_log_size);
+        (cpu, memory, display, terrain)
+    };
 
     // Tree 0: Preprocessed columns (empty)
     let tree0_builder = commitment_scheme.tree_builder();
     tree0_builder.commit(channel);
 
     // Tree 1: ALL main trace columns
-    let mut tree1_builder = commitment_scheme.tree_builder();
-    tree1_builder.extend_evals(cpu_evals);
-    tree1_builder.extend_evals(memory_evals);
-    tree1_builder.extend_evals(display_evals);
-    tree1_builder.extend_evals(terrain_evals);
-    tree1_builder.commit(channel);
+    {
+        let _span = info_span!("commit_main_trace").entered();
+        let mut tree1_builder = commitment_scheme.tree_builder();
+        tree1_builder.extend_evals(cpu_evals);
+        tree1_builder.extend_evals(memory_evals);
+        tree1_builder.extend_evals(display_evals);
+        tree1_builder.extend_evals(terrain_evals);
+        tree1_builder.commit(channel);
+    }
 
     // Step 8: Mix claim into channel
     claim.mix_into(channel);
 
     // Step 9: Proof of work
-    let pow_nonce = SimdBackend::grind(channel, POW_BITS);
-    channel.mix_u64(pow_nonce);
+    let pow_nonce = {
+        let _span = info_span!("proof_of_work", pow_bits = POW_BITS).entered();
+        let nonce = SimdBackend::grind(channel, POW_BITS);
+        channel.mix_u64(nonce);
+        nonce
+    };
 
     // Step 10: Draw lookup elements from channel
     let lookup_elements = Worms8LookupElements::draw(channel);
 
     // Step 11: Generate interaction traces (LogUp)
-    let interaction_result = generate_interaction_trace(&raw_traces, &lookup_elements);
+    let interaction_result = {
+        let _span = info_span!("generate_interaction_trace").entered();
+        generate_interaction_trace(&raw_traces, &lookup_elements)
+    };
 
     // Compute interaction claim
     let interaction_claim = Worms8InteractionClaim::new(
@@ -110,21 +142,32 @@ pub fn prove_execution(trace: &Worms8Trace, rom: &[u8]) -> Result<Worms8Proof, W
     interaction_claim.mix_into(channel);
 
     // Tree 2: Interaction trace (LogUp columns)
-    if !interaction_result.columns.is_empty() {
-        let mut tree2_builder = commitment_scheme.tree_builder();
-        tree2_builder.extend_evals(interaction_result.columns);
-        tree2_builder.commit(channel);
+    {
+        let _span = info_span!("commit_interaction_trace").entered();
+        if !interaction_result.columns.is_empty() {
+            let mut tree2_builder = commitment_scheme.tree_builder();
+            tree2_builder.extend_evals(interaction_result.columns);
+            tree2_builder.commit(channel);
+        }
     }
 
     // Step 12: Create components with matching trace structure
     let components = Worms8Components::new(&claim, &lookup_elements, &interaction_claim);
 
     // Step 13: Generate STARK proof
-    let stark_proof = prove(&components.provers(), channel, commitment_scheme)
-        .map_err(|e| Worms8ProverError::ProofGeneration(format!("{:?}", e)))?;
+    let stark_proof = {
+        let _span = info_span!("fri_proving").entered();
+        prove(&components.provers(), channel, commitment_scheme)
+            .map_err(|e| Worms8ProverError::ProofGeneration(format!("{:?}", e)))?
+    };
 
     // Step 14: Serialize the STARK proof
     let stark_proof_bytes = serialize_stark_proof(&stark_proof, &claim);
+
+    info!(
+        proof_size = stark_proof_bytes.len(),
+        "Proof generation complete"
+    );
 
     Ok(Worms8Proof {
         public_data,
@@ -144,13 +187,22 @@ pub fn prove_execution(trace: &Worms8Trace, rom: &[u8]) -> Result<Worms8Proof, W
 ///
 /// # Returns
 /// An `EpochProof` containing the STARK proof and epoch-specific public data.
+#[instrument(skip(trace, rom, epoch), fields(epoch_id = epoch.epoch_id, turns = epoch.end_turn - epoch.start_turn))]
 pub fn prove_epoch(
     trace: &Worms8Trace,
     rom: &[u8],
     epoch: &Epoch,
 ) -> Result<EpochProof, Worms8ProverError> {
+    info!(
+        "Starting epoch proof generation for epoch {} (turns {}-{})",
+        epoch.epoch_id, epoch.start_turn, epoch.end_turn
+    );
+
     // Step 1: Generate epoch-filtered traces
-    let (raw_traces, epoch_public_data) = generate_epoch_traces(trace, rom, epoch)?;
+    let (raw_traces, epoch_public_data) = {
+        let _span = info_span!("generate_epoch_traces").entered();
+        generate_epoch_traces(trace, rom, epoch)?
+    };
 
     // Step 2: Create claim (trace sizes)
     let claim = create_claim(&raw_traces);

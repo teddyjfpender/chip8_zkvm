@@ -100,6 +100,9 @@
 //! - Rock: Gray shades based on depth
 //! - Water: Animated blue with wave patterns
 
+#[cfg(feature = "stwo")]
+use serde::{Deserialize, Serialize};
+
 use super::display::{Display, HEIGHT, WIDTH};
 
 /// Terrain theme for visual and gameplay variety.
@@ -184,6 +187,7 @@ impl TerrainTheme {
 
 /// Material types for terrain pixels.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
+#[cfg_attr(feature = "stwo", derive(Serialize, Deserialize))]
 #[repr(u8)]
 pub enum Material {
     #[default]

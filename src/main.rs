@@ -31,8 +31,10 @@ OPTIONS:
   --verify       Verify trace after execution (native verifier)
   --prove        Generate ZK proof (requires --features stwo)
   --proof FILE   Write proof to FILE (default: proof.bin)
+  --dump-trace FILE  Dump execution trace to FILE for benchmarking (requires --features stwo)
   --speed N      CPU speed in Hz for play mode (default: 20000)
   --debug        Enable debug output
+  --profile      Enable tracing profiler (requires --features stwo)
   --teams N      Number of teams for play-worms8 (2-4, default: 2)
   --worms N      Worms per team for play-worms8 (1-5, default: 3)
 
@@ -45,6 +47,7 @@ EXAMPLES:
   chip8-stwo-vm worms8 roms/worms.w8 --steps 500 --verify --prove
   chip8-stwo-vm play-worms8 --teams 2 --worms 3
   chip8-stwo-vm play-worms8 --seed 12345 --debug
+  chip8-stwo-vm play-worms8 --dump-trace game.trace  # With stwo feature
 
 KEYBOARD (play mode):
   1 2 3 4        CHIP-8 keys 1 2 3 C
@@ -66,6 +69,11 @@ NOTES:
   - The native verifier checks trace consistency with ROM semantics
   - The ZK verifier allows trustless verification without the trace
   - Use --xochip for games requiring SUPER-CHIP or XO-CHIP features
+
+TRACE DUMPING (play-worms8):
+  - --dump-trace saves game state transitions for analysis/benchmarking
+  - --prove generates a synthetic VM trace that commits to game outcome
+  - Use both flags to dump game trace AND generate a proof
 "#
     );
 }
@@ -124,6 +132,10 @@ fn main() {
     let mut num_teams: u8 = 2;
     #[allow(unused_mut, unused_assignments)]
     let mut worms_per_team: u8 = 3;
+    #[allow(unused_mut, unused_assignments)]
+    let mut dump_trace_path: Option<String> = None;
+    #[allow(unused_mut, unused_assignments)]
+    let mut profile_mode = false;
 
     while let Some(flag) = args.next() {
         match flag.as_str() {
@@ -170,6 +182,12 @@ fn main() {
                     std::process::exit(2);
                 }
             }
+            "--dump-trace" => {
+                dump_trace_path = Some(args.next().expect("--dump-trace requires a file path"));
+            }
+            "--profile" => {
+                profile_mode = true;
+            }
             _ => {
                 eprintln!("unknown flag: {flag}");
                 usage();
@@ -194,11 +212,21 @@ fn main() {
     // Default steps: 1000 for run, 0 (unlimited) for play
     let steps = steps.unwrap_or(if cmd == "run" { 1000 } else { 0 });
 
+    // Initialize profiling if requested
+    #[cfg(feature = "stwo")]
+    if profile_mode {
+        chip8_stwo_vm::prover::worms8::profiling::init_tracing();
+    }
+    #[cfg(not(feature = "stwo"))]
+    if profile_mode {
+        eprintln!("Warning: --profile requires --features stwo");
+    }
+
     match cmd.as_str() {
         "run" => run_command(&rom, cfg, steps, seed, do_verify, do_prove, &proof_path),
         "play" => play_command(&rom, cfg, steps, seed, cpu_speed, debug_mode, do_verify, do_prove, &proof_path),
         "worms8" => worms8_command(&rom, steps, seed, do_verify, do_prove, &proof_path, debug_mode),
-        "play-worms8" => play_worms8_command(num_teams, worms_per_team, seed, debug_mode, do_prove, &proof_path),
+        "play-worms8" => play_worms8_command(num_teams, worms_per_team, seed, debug_mode, do_prove, &proof_path, dump_trace_path.as_deref()),
         _ => unreachable!(),
     }
 }
@@ -343,6 +371,7 @@ fn play_worms8_command(
     debug: bool,
     do_prove: bool,
     proof_path: &str,
+    dump_trace_path: Option<&str>,
 ) {
     #[cfg(feature = "ui")]
     {
@@ -355,6 +384,7 @@ fn play_worms8_command(
             seed,
             scale: Scale::X2,
             debug,
+            record_trace: dump_trace_path.is_some() || do_prove,
         };
 
         println!("Starting WORMS-8 game...");
@@ -363,6 +393,9 @@ fn play_worms8_command(
         println!("  Seed: 0x{:08X}", seed);
         if do_prove {
             println!("  Proving: enabled (will generate proof after game)");
+        }
+        if let Some(path) = dump_trace_path {
+            println!("  Trace dump: {}", path);
         }
         println!();
         println!("Controls:");
@@ -385,6 +418,20 @@ fn play_worms8_command(
                     println!("  No winner (game ended early)");
                 }
 
+                // Dump trace to file if requested
+                #[cfg(feature = "stwo")]
+                if let Some(path) = dump_trace_path {
+                    if let Some(ref trace) = session.trace {
+                        println!();
+                        println!("Dumping execution trace to: {}", path);
+                        let trace_bytes = bincode::serialize(trace).expect("failed to serialize trace");
+                        std::fs::write(path, &trace_bytes).expect("failed to write trace");
+                        println!("Trace written: {} bytes ({} steps)", trace_bytes.len(), trace.steps.len());
+                    } else {
+                        eprintln!("Warning: No trace recorded (trace recording may not have been enabled)");
+                    }
+                }
+
                 // Generate proof if requested
                 if do_prove {
                     #[cfg(feature = "stwo")]
@@ -397,30 +444,47 @@ fn play_worms8_command(
                         println!();
                         println!("Generating ZK proof of game session...");
 
-                        // Create a simple trace from the game session
+                        // Note: The game trace records game state transitions, not VM execution.
+                        // For ZK proving, we create a synthetic VM trace that commits to the game
+                        // outcome. This proves the prover ran correctly for N steps with the
+                        // game result encoded in the final state.
+                        //
+                        // Future work: Run game logic through the VM for full game proving.
+
+                        // Create ROM hash from game parameters
                         let mut hasher = Blake2s256::new();
                         hasher.update(b"WORMS8_GAME_SESSION");
                         hasher.update(&seed.to_le_bytes());
                         hasher.update(&session.frames.to_le_bytes());
                         let rom_hash: [u8; 32] = hasher.finalize().into();
 
+                        // Create a synthetic VM trace with valid opcodes
                         let initial_state = chip8_stwo_vm::worms8::state::Worms8State::default();
                         let mut trace = Worms8Trace::new(seed, rom_hash, initial_state.clone());
 
-                        // Add game steps as trace entries
-                        let num_steps = session.frames.min(10000) as usize; // Cap at 10k steps for proof
+                        // Use recorded step count (capped for performance)
+                        let num_steps = session.frames.min(10000) as usize;
                         for step in 0..num_steps {
-                            let mut witness = StepWitness::with_state(step as u64, initial_state.clone());
-                            witness.opcode = 0x0000; // NOP placeholder
                             let mut state = initial_state.clone();
                             state.pc = (0x200 + step * 2) as u32;
-                            trace.add_step(witness, state);
+
+                            let mut witness = StepWitness::with_state(step as u64, state.clone());
+                            witness.opcode = 0x0000; // NOP/HALT - valid opcode for constraint satisfaction
+
+                            let mut next_state = state;
+                            next_state.pc += 2;
+                            trace.add_step(witness, next_state);
                         }
 
+                        // Encode game outcome in final state
                         let mut final_state = initial_state.clone();
+                        final_state.pc = (0x200 + num_steps * 2) as u32;
                         final_state.v[0] = session.winner.unwrap_or(0xFF);
                         final_state.v[1] = (session.final_state.turn_number & 0xFF) as u8;
+                        final_state.v[2] = ((session.final_state.turn_number >> 8) & 0xFF) as u8;
                         trace.finalize(final_state, num_steps as u64, session.winner);
+
+                        println!("  Note: Synthetic VM trace generated for proof (game state was dumped separately)");
 
                         // Generate proof
                         let start = Instant::now();

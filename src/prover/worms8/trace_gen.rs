@@ -2,6 +2,8 @@
 //!
 //! Converts a WORMS-8 `Trace` into columnar format suitable for proving.
 
+use tracing::{info, info_span, instrument};
+
 use crate::worms8::trace::{DisplayOp, MemOpKind, TerrainOp, Trace as Worms8Trace};
 use crate::worms8::state::Worms8State;
 
@@ -68,6 +70,7 @@ struct TerrainAccess {
 const MIN_LOG_SIZE: u32 = 4;
 
 /// Generate raw traces from WORMS-8 execution trace.
+#[instrument(skip(trace, rom), fields(steps = trace.steps.len()))]
 pub fn generate_traces(
     trace: &Worms8Trace,
     rom: &[u8],
@@ -76,6 +79,7 @@ pub fn generate_traces(
     if num_steps == 0 {
         return Err(Worms8ProverError::InvalidTrace("Empty trace".to_string()));
     }
+    info!("Generating columnar traces from {} steps", num_steps);
 
     // Calculate log2 sizes (round up to power of 2)
     let cpu_log_size = ((num_steps as f64).log2().ceil() as u32).max(MIN_LOG_SIZE);
@@ -92,6 +96,7 @@ pub fn generate_traces(
     // Track display state for prev_value (320x200, 8-bit color)
     let mut display_state = vec![0u8; 320 * 200];
 
+    let _fill_span = info_span!("fill_cpu_rows", count = num_steps).entered();
     for (row_idx, step) in trace.steps.iter().enumerate() {
         // Get next PC from next row or final state
         let next_pc = if row_idx + 1 < trace.steps.len() {
@@ -124,8 +129,13 @@ pub fn generate_traces(
         }
     }
 
+    drop(_fill_span);
+
     // Sort memory accesses by (addr_space, addr, clk)
-    memory_accesses.sort_by_key(|a| (a.addr_space as u8, a.addr, a.clk));
+    {
+        let _span = info_span!("sort_memory_accesses", count = memory_accesses.len()).entered();
+        memory_accesses.sort_by_key(|a| (a.addr_space as u8, a.addr, a.clk));
+    }
 
     // Build memory trace
     let memory_log_size = if memory_accesses.is_empty() {
@@ -554,6 +564,7 @@ pub fn create_claim(raw: &Worms8RawTraces) -> Worms8Claim {
 ///
 /// # Returns
 /// A tuple of (raw traces, epoch public data) for the epoch.
+#[instrument(skip(trace, rom, epoch), fields(epoch_id = epoch.epoch_id, start_turn = epoch.start_turn, end_turn = epoch.end_turn))]
 pub fn generate_epoch_traces(
     trace: &Worms8Trace,
     rom: &[u8],

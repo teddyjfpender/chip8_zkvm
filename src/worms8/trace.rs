@@ -2,12 +2,58 @@
 //!
 //! Captures all state changes during execution for deterministic replay
 //! and zero-knowledge proof generation.
+//!
+//! # Overview
+//!
+//! The trace system records every operation during game execution:
+//! - Memory reads/writes
+//! - Display operations (pixels, lines, shapes)
+//! - Terrain modifications (explosions, collapse)
+//! - Physics updates (projectiles, worm movement)
+//! - RNG calls (for determinism verification)
+//! - Proof verification operations (for recursive proving)
+//!
+//! # Serialization
+//!
+//! When the `stwo` feature is enabled, all trace types implement `Serialize`
+//! and `Deserialize` for use with bincode or other serde-compatible formats.
+//!
+//! ```ignore
+//! // Dump trace for benchmarking
+//! let trace = session.trace.unwrap();
+//! let bytes = bincode::serialize(&trace).unwrap();
+//! std::fs::write("game.trace", bytes).unwrap();
+//!
+//! // Load trace for profiling
+//! let bytes = std::fs::read("game.trace").unwrap();
+//! let trace: Trace = bincode::deserialize(&bytes).unwrap();
+//! ```
+//!
+//! # Benchmarking Workflow
+//!
+//! 1. Play a game with `--dump-trace game.trace`
+//! 2. Use the trace file for prover benchmarking:
+//!    - Measure proving time across different trace sizes
+//!    - Profile Stwo component performance
+//!    - Test epoch-based incremental proving
+//!
+//! # Epoch Support
+//!
+//! Each [`StepWitness`] includes a `turn_number` field for epoch-based
+//! incremental proving. This enables:
+//! - Filtering trace by turn range
+//! - Generating per-epoch proofs
+//! - Chain verification across epochs
+
+#[cfg(feature = "stwo")]
+use serde::{Deserialize, Serialize};
 
 use super::state::Worms8State;
 use super::terrain::Material;
 
 /// Memory operation kinds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "stwo", derive(Serialize, Deserialize))]
 pub enum MemOpKind {
     /// Read from memory.
     Read,
@@ -17,6 +63,7 @@ pub enum MemOpKind {
 
 /// A memory operation record.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "stwo", derive(Serialize, Deserialize))]
 pub struct MemOp {
     /// Operation kind.
     pub kind: MemOpKind,
@@ -28,6 +75,7 @@ pub struct MemOp {
 
 /// Display operation kinds.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "stwo", derive(Serialize, Deserialize))]
 pub enum DisplayOp {
     /// Clear display to color.
     Clear { color: u8 },
@@ -49,6 +97,7 @@ pub enum DisplayOp {
 
 /// Terrain modification operations.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "stwo", derive(Serialize, Deserialize))]
 pub enum TerrainOp {
     /// Destroy terrain in circle.
     Explode { cx: i16, cy: i16, radius: i16, pixels_destroyed: u32 },
@@ -65,6 +114,7 @@ pub enum TerrainOp {
 
 /// Physics simulation operations.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "stwo", derive(Serialize, Deserialize))]
 pub struct PhysicsOp {
     /// Entity type (0=projectile, 1=worm).
     pub entity_type: u8,
@@ -82,6 +132,7 @@ pub struct PhysicsOp {
 
 /// Random number generation record.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "stwo", derive(Serialize, Deserialize))]
 pub struct RngOp {
     /// RNG state before.
     pub state_before: u32,
@@ -93,6 +144,7 @@ pub struct RngOp {
 
 /// Input event record.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "stwo", derive(Serialize, Deserialize))]
 pub struct InputOp {
     /// Frame number.
     pub frame: u64,
@@ -108,6 +160,7 @@ pub struct InputOp {
 /// enabling recursive proof chaining where verification is
 /// part of the proven execution.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "stwo", derive(Serialize, Deserialize))]
 pub enum ProofOp {
     /// Verify a previous epoch's proof commitment.
     VerifyCommitment {
@@ -138,6 +191,7 @@ pub enum ProofOp {
 
 /// Single step witness (all operations in one instruction/frame).
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "stwo", derive(Serialize, Deserialize))]
 pub struct StepWitness {
     /// Step number in trace.
     pub step_number: u64,
@@ -299,19 +353,51 @@ impl StepWitness {
 }
 
 /// Complete execution trace for a game session.
+///
+/// Contains all information needed for deterministic replay and ZK proving:
+/// - Initial state and seed for reproducibility
+/// - Step-by-step witnesses with full operation records
+/// - Final state and game outcome
+///
+/// # Serialization
+///
+/// With the `stwo` feature enabled, traces can be serialized with bincode:
+///
+/// ```ignore
+/// // Save trace for benchmarking
+/// let bytes = bincode::serialize(&trace).unwrap();
+/// std::fs::write("game.trace", bytes).unwrap();
+///
+/// // Load trace for proving
+/// let bytes = std::fs::read("game.trace").unwrap();
+/// let trace: Trace = bincode::deserialize(&bytes).unwrap();
+/// let proof = prove_execution(&trace, &[]).unwrap();
+/// ```
+///
+/// # Epoch Filtering
+///
+/// Traces support filtering by turn number for incremental proving:
+///
+/// ```ignore
+/// let epoch_steps: Vec<_> = trace.steps.iter()
+///     .filter(|s| s.turn_number >= start_turn && s.turn_number < end_turn)
+///     .cloned()
+///     .collect();
+/// ```
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "stwo", derive(Serialize, Deserialize))]
 pub struct Trace {
-    /// Initial game seed.
+    /// Initial game seed (determines terrain, RNG sequence).
     pub seed: u32,
-    /// Terrain generation seed.
+    /// Terrain generation seed (may differ from game seed).
     pub terrain_seed: u32,
-    /// ROM hash (Blake2s).
+    /// ROM hash (Blake2s) for commitment verification.
     pub rom_hash: [u8; 32],
-    /// Initial CPU state.
+    /// Initial CPU state at trace start.
     pub initial_state: Worms8State,
-    /// Step witnesses.
+    /// Step witnesses recording all operations per frame.
     pub steps: Vec<StepWitness>,
-    /// Final CPU state.
+    /// Final CPU state after all steps.
     pub final_state: Worms8State,
     /// Total frames executed.
     pub total_frames: u64,
@@ -534,6 +620,169 @@ impl TraceStats {
 
         stats.unique_addresses = addresses.len();
         stats
+    }
+}
+
+/// Complexity metrics for estimating proving cost.
+///
+/// These metrics help predict proving time and can be used for profiling.
+#[derive(Clone, Debug, Default)]
+pub struct ComplexityMetrics {
+    /// Total steps in the trace.
+    pub steps: usize,
+    /// Estimated CPU trace log size (log2).
+    pub cpu_log_size: u32,
+    /// Estimated memory trace log size (log2).
+    pub memory_log_size: u32,
+    /// Estimated display trace log size (log2).
+    pub display_log_size: u32,
+    /// Estimated terrain trace log size (log2).
+    pub terrain_log_size: u32,
+    /// Total trace columns (affects commitment cost).
+    pub total_columns: usize,
+    /// Estimated proof size in bytes.
+    pub estimated_proof_size: usize,
+    /// Memory operations count.
+    pub memory_ops: usize,
+    /// Display operations count.
+    pub display_ops: usize,
+    /// Terrain operations count.
+    pub terrain_ops: usize,
+    /// Unique turns in the trace (for epoch-based proving).
+    pub unique_turns: usize,
+}
+
+impl ComplexityMetrics {
+    /// Minimum log size for SIMD backend (N_LANES = 16).
+    const MIN_LOG_SIZE: u32 = 4;
+
+    /// Number of CPU trace columns (matches columns::cpu::NUM_COLUMNS).
+    const CPU_COLUMNS: usize = 113;
+    /// Number of memory trace columns.
+    const MEMORY_COLUMNS: usize = 9;
+    /// Number of display trace columns.
+    const DISPLAY_COLUMNS: usize = 7;
+    /// Number of terrain trace columns.
+    const TERRAIN_COLUMNS: usize = 9;
+
+    /// Compute complexity metrics from a trace.
+    ///
+    /// These metrics estimate the proving cost without actually generating
+    /// the columnar traces, useful for planning and profiling.
+    pub fn from_trace(trace: &Trace) -> Self {
+        use std::collections::HashSet;
+
+        let steps = trace.steps.len();
+
+        // Count operations
+        let mut memory_ops = 0usize;
+        let mut display_ops = 0usize;
+        let mut terrain_ops = 0usize;
+        let mut turns = HashSet::new();
+
+        for step in &trace.steps {
+            memory_ops += step.mem_ops.len();
+            display_ops += step.display_ops.len();
+            terrain_ops += step.terrain_ops.len();
+            turns.insert(step.turn_number);
+        }
+
+        // Calculate log sizes (matching trace_gen.rs logic)
+        let cpu_log_size = if steps == 0 {
+            Self::MIN_LOG_SIZE
+        } else {
+            ((steps as f64).log2().ceil() as u32).max(Self::MIN_LOG_SIZE)
+        };
+
+        let memory_log_size = if memory_ops == 0 {
+            Self::MIN_LOG_SIZE
+        } else {
+            ((memory_ops as f64).log2().ceil() as u32).max(Self::MIN_LOG_SIZE)
+        };
+
+        let display_log_size = if display_ops == 0 {
+            Self::MIN_LOG_SIZE
+        } else {
+            ((display_ops as f64).log2().ceil() as u32).max(Self::MIN_LOG_SIZE)
+        };
+
+        let terrain_log_size = if terrain_ops == 0 {
+            Self::MIN_LOG_SIZE
+        } else {
+            ((terrain_ops as f64).log2().ceil() as u32).max(Self::MIN_LOG_SIZE)
+        };
+
+        // Total columns for commitment
+        let total_columns = Self::CPU_COLUMNS + Self::MEMORY_COLUMNS
+            + Self::DISPLAY_COLUMNS + Self::TERRAIN_COLUMNS;
+
+        // Rough proof size estimate (based on observed patterns)
+        // Base overhead + (columns * log_size * field_element_size)
+        let max_log_size = cpu_log_size
+            .max(memory_log_size)
+            .max(display_log_size)
+            .max(terrain_log_size);
+        let estimated_proof_size = 1024 + (total_columns * (1 << max_log_size) / 8);
+
+        Self {
+            steps,
+            cpu_log_size,
+            memory_log_size,
+            display_log_size,
+            terrain_log_size,
+            total_columns,
+            estimated_proof_size,
+            memory_ops,
+            display_ops,
+            terrain_ops,
+            unique_turns: turns.len(),
+        }
+    }
+
+    /// Print a summary of the complexity metrics.
+    pub fn print_summary(&self) {
+        println!("Trace Complexity Metrics:");
+        println!("  Steps: {}", self.steps);
+        println!("  Log sizes: cpu={}, mem={}, disp={}, terr={}",
+            self.cpu_log_size, self.memory_log_size,
+            self.display_log_size, self.terrain_log_size);
+        println!("  Operations: mem={}, disp={}, terr={}",
+            self.memory_ops, self.display_ops, self.terrain_ops);
+        println!("  Total columns: {}", self.total_columns);
+        println!("  Unique turns: {}", self.unique_turns);
+        println!("  Est. proof size: {} bytes", self.estimated_proof_size);
+    }
+
+    /// Estimate relative proving cost (higher = slower).
+    ///
+    /// Returns a score proportional to expected proving time.
+    pub fn proving_cost_score(&self) -> u64 {
+        // Cost is dominated by:
+        // 1. FFT operations (scales with max log size)
+        // 2. Merkle tree construction (scales with total elements)
+        // 3. FRI protocol (scales with log size)
+
+        let max_log = self.cpu_log_size
+            .max(self.memory_log_size)
+            .max(self.display_log_size)
+            .max(self.terrain_log_size) as u64;
+
+        let total_elements = (1u64 << self.cpu_log_size)
+            + (1u64 << self.memory_log_size)
+            + (1u64 << self.display_log_size)
+            + (1u64 << self.terrain_log_size);
+
+        // Rough model: cost ~ elements * log(elements) * columns
+        total_elements * max_log * (self.total_columns as u64)
+    }
+}
+
+impl Trace {
+    /// Compute complexity metrics for this trace.
+    ///
+    /// Useful for estimating proving cost and profiling.
+    pub fn complexity_metrics(&self) -> ComplexityMetrics {
+        ComplexityMetrics::from_trace(self)
     }
 }
 
